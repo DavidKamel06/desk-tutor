@@ -12,6 +12,24 @@ export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCaptur
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const dragging = useRef<number | null>(null);
+  const [detecting, setDetecting] = useState(false);
+
+  const autoDetect = async () => {
+    setDetecting(true);
+    try {
+      const found = await desk.detectCorners();
+      if (found) {
+        setDraft(found);
+        toast.success("Page found. Check the corners, then press Done.");
+      } else {
+        toast("No page found. Try more even light and a darker surface under the paper, or drag the corners by hand.");
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Auto-detect failed. Drag the corners by hand.");
+    } finally {
+      setDetecting(false);
+    }
+  };
 
   useEffect(() => {
     if (open) setDraft(desk.corners);
@@ -74,7 +92,9 @@ export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCaptur
           ))}
         </div>
         <div className="flex justify-between">
-          <Button variant="outline" onClick={() => toast("Auto-detect is coming soon.")}>Auto-detect page</Button>
+          <Button variant="outline" onClick={autoDetect} disabled={detecting || !desk.active}>
+            {detecting ? "Detecting…" : "Auto-detect page"}
+          </Button>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setDraft(DEFAULT_CORNERS)}>Reset</Button>
             <Button

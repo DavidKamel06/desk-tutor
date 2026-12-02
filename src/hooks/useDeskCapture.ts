@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SetupMode } from "@/lib/study-data";
 import {
@@ -8,6 +8,13 @@ import {
   type Corners,
   type DeskSettings,
 } from "@/lib/desk-settings";
+import { createDeskRenderer, type DeskRenderer } from "@/lib/desk-renderer";
+import { outputToSource, warpedSize, type Mat3 } from "@/lib/homography";
+import { detectPage } from "@/lib/page-detect";
+
+/** Long side of the output canvas, and therefore of the snapshot sent to the tutor. */
+const MAX_OUTPUT_LONG_SIDE = 1600;
+const SNAPSHOT_QUALITY = 0.85;
 
 function cameraError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
@@ -20,9 +27,10 @@ function cameraError(e: unknown): string {
 
 /**
  * DIY Desk View: camera capture -> output canvas.
- * Corners are stored in raw-camera coordinates per setup mode; the perspective
- * warp from those corners is still TODO — for now the canvas draws the raw frame,
- * flipped vertically in mirror mode.
+ * Corners are stored in raw-camera coordinates per setup mode. The output canvas
+ * is rendered with WebGL through a homography that maps the 4 corners onto a
+ * flat A4-shaped page ("tilted" and "mirror"; mirror is also flipped vertically).
+ * "hold" mode shows the frame as it is. snapshot() returns the warped image.
  */
 export function useDeskCapture() {
   const rawVideoRef = useRef<HTMLVideoElement>(null);
@@ -144,39 +152,87 @@ export function useDeskCapture() {
   streamRef.current = stream;
   useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
 
-  // Draw loop: source -> output canvas.
+  /** The current source (camera frame or uploaded photo) and its size; size is 0 until the video has a frame. */
+  const currentSource = useCallback((): { src: HTMLVideoElement | HTMLImageElement | null; w: number; h: number } => {
+    if (stream) {
+      const v = rawVideoRef.current;
+      return { src: v, w: v?.videoWidth ?? 0, h: v?.videoHeight ?? 0 };
+    }
+    const img = photoRef.current;
+    return { src: img, w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0 };
+  }, [stream]);
+
+  // Output pixel -> raw-camera position. null = no warp ("hold" mode, or corners on one line).
+  const warp = useMemo((): Mat3 | null => {
+    if (mode === "hold") return null;
+    try {
+      return outputToSource(corners, mode === "mirror");
+    } catch {
+      return null;
+    }
+  }, [mode, corners]);
+
+  // Draw loop: source -> WebGL warp -> output canvas.
+  const rendererRef = useRef<DeskRenderer | null>(null);
   useEffect(() => {
     if (!stream && !photoUrl) return;
     let raf = 0;
     const draw = () => {
       const canvas = outputCanvasRef.current;
-      const video = rawVideoRef.current;
-      const src: CanvasImageSource | null = stream ? video : photoRef.current;
-      const w = stream ? (video?.videoWidth ?? 0) : (photoRef.current?.naturalWidth ?? 0);
-      const h = stream ? (video?.videoHeight ?? 0) : (photoRef.current?.naturalHeight ?? 0);
-      const ctx = canvas?.getContext("2d");
-      if (canvas && ctx && src && w && h) {
-        if (canvas.width !== w) canvas.width = w;
-        if (canvas.height !== h) canvas.height = h;
-        ctx.save();
-        if (mode === "mirror") {
-          ctx.translate(0, h);
-          ctx.scale(1, -1);
+      const { src, w, h } = currentSource();
+      if (canvas && src && w && h) {
+        let r = rendererRef.current;
+        if (r?.canvas !== canvas) {
+          r?.dispose();
+          try {
+            r = createDeskRenderer(canvas);
+          } catch (e) {
+            r = null;
+            console.error(e);
+          }
+          rendererRef.current = r;
+          if (!r) {
+            setError("The desk view needs WebGL, which is turned off or unavailable in this browser.");
+            return;
+          }
         }
-        ctx.drawImage(src, 0, 0, w, h);
-        ctx.restore();
+        if (!r) return;
+        const size = warp
+          ? warpedSize(w, h, { maxLong: MAX_OUTPUT_LONG_SIDE })
+          : (() => {
+              const s = Math.min(1, MAX_OUTPUT_LONG_SIDE / Math.max(w, h));
+              return { width: Math.round(w * s), height: Math.round(h * s) };
+            })();
+        r.render(src, warp, size.width, size.height);
+        if (!stream) return; // a photo only needs one draw per change
       }
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [stream, photoUrl, mode]);
+  }, [stream, photoUrl, warp, currentSource]);
 
+  useEffect(
+    () => () => {
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+    },
+    [],
+  );
+
+  /** The warped page as a JPEG data URL (long side at most 1600 px). */
   const snapshot = useCallback(async (): Promise<string> => {
     const c = outputCanvasRef.current;
-    if (!c || !c.width) throw new Error("Nothing to capture yet");
-    return c.toDataURL("image/jpeg", 0.9);
+    if (!c || !c.width || !rendererRef.current) throw new Error("Nothing to capture yet");
+    return c.toDataURL("image/jpeg", SNAPSHOT_QUALITY);
   }, []);
+
+  /** Find the page in the current frame with OpenCV.js (downloaded on first use). */
+  const detectCorners = useCallback(async (): Promise<Corners | null> => {
+    const { src, w, h } = currentSource();
+    if (!src || !w || !h) throw new Error("Connect the desk camera first.");
+    return detectPage(src, w, h);
+  }, [currentSource]);
 
   return {
     rawVideoRef,
@@ -188,6 +244,7 @@ export function useDeskCapture() {
     corners,
     setCorners,
     snapshot,
+    detectCorners,
     // extras for the UI
     stream,
     photoUrl,
