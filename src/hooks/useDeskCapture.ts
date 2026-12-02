@@ -20,6 +20,9 @@ const MAX_OUTPUT_LONG_SIDE = 1600;
 const SNAPSHOT_QUALITY = 0.85;
 /** Whitelines: look for the corner codes this often until a page is captured. */
 const SEARCH_EVERY_MS = 500;
+/** "Check my work" fresh capture: check this often, give up after this long. */
+const FRESH_EVERY_MS = 250;
+const FRESH_TIMEOUT_MS = 6000;
 
 /**
  * Whitelines capture: "searching" for the 4 codes, "steadying" (found, waiting
@@ -209,6 +212,27 @@ export function useDeskCapture() {
     [mode, clean],
   );
 
+  /**
+   * Freeze the current frame into `canvas` (camera) and look for the 4 codes in it,
+   * so detection and capture use the same pixels. null when there is no frame yet.
+   */
+  const detectFrame = useCallback(
+    async (canvas: HTMLCanvasElement) => {
+      const { src, w, h } = currentSource();
+      if (!src || !w || !h) return null;
+      let frame: CanvasImageSource = src;
+      if (stream) {
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d")?.drawImage(src, 0, 0, w, h);
+        frame = canvas;
+      }
+      const r = await detectWhitelinesPage(frame, w, h, { fallback: false });
+      return { frame, w, h, corners: normalizeCorners(r.corners) };
+    },
+    [currentSource, stream],
+  );
+
   useEffect(() => {
     setStill(null);
     if (!whitelines || (!stream && !photoUrl)) {
@@ -222,22 +246,11 @@ export function useDeskCapture() {
     let id = 0;
     const tick = async () => {
       if (busy) return;
-      const { src, w, h } = currentSource();
-      if (!src || !w || !h) return;
       busy = true;
       try {
-        // Freeze the frame first, so detection and capture use the same pixels.
-        let frame: CanvasImageSource = src;
-        if (stream) {
-          const f = (frameRef.current ??= document.createElement("canvas"));
-          f.width = w;
-          f.height = h;
-          f.getContext("2d")?.drawImage(src, 0, 0, w, h);
-          frame = f;
-        }
-        const r = await detectWhitelinesPage(frame, w, h, { fallback: false });
-        if (!alive) return;
-        const c = normalizeCorners(r.corners);
+        const d = await detectFrame((frameRef.current ??= document.createElement("canvas")));
+        if (!alive || !d) return;
+        const { frame, w, h, corners: c } = d;
         if (!c) {
           prev = null;
           setTracking("searching");
@@ -267,10 +280,52 @@ export function useDeskCapture() {
       clearInterval(id);
     };
     // `attempt` restarts the search ("Ta ny bild").
-  }, [whitelines, stream, photoUrl, currentSource, captureStill, attempt]);
+  }, [whitelines, stream, photoUrl, detectFrame, captureStill, attempt]);
 
   /** Whitelines: drop the captured page and look for it again. */
   const retake = useCallback(() => setAttempt((n) => n + 1), []);
+
+  // "Check my work": a fresh still of the page as it is now.
+  const freshFrameRef = useRef<HTMLCanvasElement | null>(null);
+  const snapshotRef = useRef<() => Promise<string>>(async () => {
+    throw new Error("Nothing to capture yet");
+  });
+  const stillRef = useRef(still);
+  stillRef.current = still;
+  /**
+   * With Whitelines and a camera: capture a NEW still (codes found, page held
+   * still), show it, and return it as a JPEG. Gives up after FRESH_TIMEOUT_MS and
+   * returns the previous still (or the current view); `fresh` says which.
+   */
+  const freshSnapshot = useCallback(async (): Promise<{ image: string; fresh: boolean }> => {
+    if (!whitelines || !stream) return { image: await snapshotRef.current(), fresh: false };
+    const canvas = (freshFrameRef.current ??= document.createElement("canvas"));
+    const until = Date.now() + FRESH_TIMEOUT_MS;
+    let prev: Corners | null = null;
+    setTracking("searching");
+    while (Date.now() < until) {
+      try {
+        const d = await detectFrame(canvas);
+        const c = d?.corners ?? null;
+        if (d && c && isSteady(prev, c)) {
+          const out = captureStill(d.frame, d.w, d.h, c);
+          if (out) {
+            setStill(out);
+            setTracking("captured");
+            return { image: out.toDataURL("image/jpeg", SNAPSHOT_QUALITY), fresh: true };
+          }
+        }
+        prev = c;
+        setTracking(c ? "steadying" : "searching");
+      } catch (e) {
+        console.error("fresh capture failed", e);
+      }
+      await new Promise((r) => setTimeout(r, FRESH_EVERY_MS));
+    }
+    const old = stillRef.current;
+    setTracking(old ? "captured" : "searching");
+    return { image: old ? old.toDataURL("image/jpeg", SNAPSHOT_QUALITY) : await snapshotRef.current(), fresh: false };
+  }, [whitelines, stream, detectFrame, captureStill]);
 
   // Output pixel -> raw-camera position (manual corners). null = no warp ("hold" mode, or corners on one line).
   const warp = useMemo((): Mat3 | null => {
@@ -347,6 +402,7 @@ export function useDeskCapture() {
     if (!c || !c.width || !rendererRef.current) throw new Error("Nothing to capture yet");
     return c.toDataURL("image/jpeg", SNAPSHOT_QUALITY);
   }, []);
+  snapshotRef.current = snapshot;
 
   /** Find the page in the current frame with OpenCV.js (downloaded on first use). */
   const detectCorners = useCallback(async (): Promise<Corners | null> => {
@@ -373,6 +429,7 @@ export function useDeskCapture() {
     setRemoveBackground,
     tracking,
     retake,
+    freshSnapshot,
     // extras for the UI
     stream,
     photoUrl,

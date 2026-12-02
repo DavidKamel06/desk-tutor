@@ -102,10 +102,23 @@ function Study() {
   const busy = pending.length > 0;
 
   async function tutorSay(kind: TutorInput["mode"], question?: string) {
+    // Show the "thinking" bubble (and disable the buttons) while the picture is taken.
+    setPending([
+      ...(question ? [{ id: newId(), role: "me" as const, text: question }] : []),
+      { id: newId(), role: "tutor", text: "", pending: true },
+    ]);
     let image: string | null = null;
     if (desk.active) {
       try {
-        image = await desk.snapshot();
+        if (kind === "check") {
+          // Check what's on the page NOW: take a fresh Whitelines still first.
+          const shot = await desk.freshSnapshot();
+          image = shot.image;
+          if (desk.whitelines && desk.stream && !shot.fresh)
+            toast("Hittade inte hörnkoderna, använder senaste bilden.");
+        } else {
+          image = await desk.snapshot();
+        }
       } catch {
         image = null;
       }
@@ -114,10 +127,6 @@ function Study() {
       .filter((m) => !m.error)
       .slice(-6)
       .map((m) => ({ role: m.role, text: m.text.slice(0, 8000) }));
-    setPending([
-      ...(question ? [{ id: newId(), role: "me" as const, text: question }] : []),
-      { id: newId(), role: "tutor", text: "", pending: true },
-    ]);
     const input: TutorInput = {
       image,
       mode: kind,
