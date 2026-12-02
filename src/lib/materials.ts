@@ -76,3 +76,13 @@ export function replyLanguage(latest: string | undefined, fallback: "en" | "sv")
   if (!t) return fallback;
   return SV.test(t) ? "sv" : /[a-z]{3,}/i.test(t) ? "en" : fallback;
 }
+
+const ANSWER_SECTION = /answers?\s+to|answers?\b|solutions?\b|svar\b|facit|lösning(ar)?\b|lösningsförslag/i;
+/** Whether a chunk looks like an answer key entry for the exercise (answers section, or a solution in exercise/exam material). */
+export function isAnswerKeyChunk(content: string, num: string, kind: string): boolean {
+  const n = num.replace(".", "\\.");
+  if (!new RegExp(`(^|[^\\d.])${n}(?![\\d]|\\.\\d)`).test(content)) return false;
+  if (!ANSWER_SECTION.test(content)) return false;
+  // In a textbook, require the answer heading; in exercise/exam material a solution word is enough.
+  return kind === "exercises" || kind === "old_exam" || /answers?\s+to|facit|\bsvar\b|answers\b/i.test(content);
+}

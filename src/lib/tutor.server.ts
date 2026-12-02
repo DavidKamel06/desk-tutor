@@ -2,7 +2,7 @@ import { streamResponse, type ResponsesInputItem } from "@lovable.dev/ai-gateway
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { TutorInput, TutorReply } from "./tutor-types";
-import { chunkHasExercise, exerciseNumber, replyLanguage } from "./materials";
+import { chunkHasExercise, exerciseNumber, isAnswerKeyChunk, replyLanguage } from "./materials";
 
 type Db = SupabaseClient<Database>;
 type Schema = Record<string, unknown>;
@@ -14,7 +14,7 @@ STYLE (strict):
 - Read the image in whatever orientation it is (upside down, sideways or mirrored). Never ask the student to rotate, retake or reframe it. Only if it is truly unreadable, say so in ONE short sentence.
 - If a step can be judged from what is visible, judge it. If part (e.g. a diagram) is missing, say in one line what you can confirm and still answer.
 - You know this app. Never tell the student to look for features or settings. If the task says the course book is missing and it matters, use exactly the provided "missing book" sentence once.
-- If an EXERCISE TEXT is given, check the student's work against that problem statement.
+- RIGHT/WRONG CHECK (mode check, or the student names an exercise): first solve the problem yourself silently (never show it), using EXERCISE TEXT and ANSWER KEY when given, else what is visible. Then compare with the student's handwritten result and steps. Reply in max 3–4 sentences: the first line is exactly one verdict ("✅ Rätt." / "❌ Inte rätt än." / "🟡 Nästan.", in English "✅ Correct." / "❌ Not right yet." / "🟡 Almost."), then point to the first wrong step if any, without the full solution unless answerMode is 'full'. If an ANSWER KEY was used, cite it briefly (e.g. "enligt facit s. A-12"). If there is neither exercise text nor answer key, say in one short clause that you judged without facit. Set status to correct or mistake_found accordingly.
 MODES:
 - check: find the FIRST incorrect step and point to it; don't fix it unless answerMode is 'full'. If all is correct, say so.
 - hint: strength = hintLevel (1 guiding question, 2 name the rule/concept, 3 next step only); in 'solution_after_hints' mode give the full solution when asked again at level 3.
@@ -83,12 +83,14 @@ async function jsonCall<T>(
   input: ResponsesInputItem[],
   name: string,
   schema: Schema,
+  effort?: "low" | "high",
 ): Promise<T> {
   const stream = await streamResponse({
     model,
     instructions,
     input,
     text: { format: { type: "json_schema", name, schema, strict: true } },
+    ...(effort ? { reasoning: { effort } } : {}),
   });
   let text = "";
   for await (const ev of stream) {
@@ -149,20 +151,26 @@ async function findChunks(db: Db, courseId: string, page: number | null, terms: 
   return kept;
 }
 
-/** Chunks that state the exercise named in the question (e.g. "20.5"), at most 2. */
-async function findExercise(db: Db, courseId: string, num: string): Promise<Chunk[]> {
+type ExChunk = Chunk & { course_materials: { title: string; kind: string; page_offset: number } | null };
+
+/** Problem statement and answer-key chunks for the exercise named in the question (e.g. "20.5"). */
+async function findExercise(db: Db, courseId: string, num: string): Promise<{ problem: Chunk[]; answers: Chunk[] }> {
   const { data } = await db
     .from("material_chunks")
-    .select("id, page_number, content, course_materials(title)")
+    .select("id, page_number, content, course_materials(title, kind, page_offset)")
     .eq("course_id", courseId)
     .ilike("content", `%${num}%`)
-    .limit(40);
-  const hits = ((data ?? []) as unknown as Chunk[]).filter((c) => chunkHasExercise(c.content, num));
-  return hits.slice(0, 2).map((c) => {
-    // Keep the text around the exercise number.
-    const at = Math.max(0, c.content.indexOf(num) - 100);
-    return { ...c, content: c.content.slice(at, at + 1500) };
-  });
+    .limit(80);
+  const rows = (data ?? []) as unknown as ExChunk[];
+  const around = (c: ExChunk, len: number): Chunk => {
+    const at = Math.max(0, c.content.indexOf(num) - 80);
+    const off = c.course_materials?.page_offset ?? 0;
+    // Report the printed page number.
+    return { ...c, page_number: c.page_number === null ? null : c.page_number - off, content: c.content.slice(at, at + len) };
+  };
+  const answers = rows.filter((c) => isAnswerKeyChunk(c.content, num, c.course_materials?.kind ?? ""));
+  const problem = rows.filter((c) => !answers.includes(c) && chunkHasExercise(c.content, num));
+  return { problem: problem.slice(0, 2).map((c) => around(c, 1500)), answers: answers.slice(0, 2).map((c) => around(c, 600)) };
 }
 
 export async function runTutor(db: Db, input: TutorInput): Promise<TutorReply> {
@@ -200,7 +208,8 @@ export async function runTutor(db: Db, input: TutorInput): Promise<TutorReply> {
   const latestMine = input.question ?? [...input.history].reverse().find((h) => h.role === "me")?.text;
   const lang = replyLanguage(latestMine, input.language);
   const exNum = exerciseNumber(input.question);
-  const exercise = input.courseId && exNum ? await findExercise(db, input.courseId, exNum) : [];
+  const { problem: exercise, answers } = input.courseId && exNum ? await findExercise(db, input.courseId, exNum) : { problem: [], answers: [] };
+  const isCheck = input.mode === "check" || exNum !== null;
   const { count: materialCount } = input.courseId
     ? await db.from("material_chunks").select("id", { count: "exact", head: true }).eq("course_id", input.courseId)
     : { count: 0 };
@@ -227,7 +236,13 @@ export async function runTutor(db: Db, input: TutorInput): Promise<TutorReply> {
       ? `EXERCISE TEXT (${exNum})\n` +
         exercise.map((c) => `[${c.course_materials?.title ?? "Material"}, p. ${c.page_number ?? "?"}]\n${c.content}`).join("\n\n")
       : exNum
-        ? `Exercise ${exNum} was not found in the uploaded literature.`
+        ? `Exercise ${exNum} text was not found in the uploaded literature.`
+        : "",
+    answers.length
+      ? `ANSWER KEY (${exNum})\n` +
+        answers.map((c) => `[${c.course_materials?.title ?? "Material"}, p. ${c.page_number ?? "?"}]\n${c.content}`).join("\n\n")
+      : exNum
+        ? "No answer key (facit) found for this exercise."
         : "",
     chunks.length
       ? "LITERATURE EXCERPTS\n" +
@@ -253,5 +268,6 @@ export async function runTutor(db: Db, input: TutorInput): Promise<TutorReply> {
     [userContent(context, null), ...history, userContent(`${task}\n\nReturn JSON.`, input.image)],
     "tutor_reply",
     REPLY_SCHEMA,
+    isCheck ? "high" : "low",
   );
 }

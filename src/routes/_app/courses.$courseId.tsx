@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FolderUp, Save, Trash2, Upload } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import { NO_TEXT_MESSAGE, deleteMaterial, isPdf, uploadMaterial } from "@/lib/material-upload";
+import { NO_TEXT_MESSAGE, ORIGINAL_NOT_SAVED, deleteMaterial, isPdf, uploadMaterial } from "@/lib/material-upload";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -169,6 +169,8 @@ function Literature({ courseId }: { courseId: string }) {
         try {
           const r = await uploadMaterial(courseId, f, (fraction, label) => setProgress({ name: f.name, fraction, label }));
           if (r.status === "no_text") toast.warning(`${f.name}: ${NO_TEXT_MESSAGE}`);
+          if (!r.originalSaved) toast.info(`${f.name}: ${ORIGINAL_NOT_SAVED}`);
+          if (r.partial) toast.warning(`${f.name}: läsningen avbröts – ${r.pages} sidor sparades.`);
           ok++;
         } catch (e) {
           console.error(e);
@@ -244,6 +246,7 @@ function Literature({ courseId }: { courseId: string }) {
             <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] items-center gap-4 px-5 py-3">
               <div className="min-w-0">
                 <p className="truncate">{m.title}</p>
+                {m.status === "ready" && !m.file_path && <p className="text-xs text-muted-foreground">{ORIGINAL_NOT_SAVED}</p>}
                 {m.status === "no_text" && <p className="text-xs text-destructive">{NO_TEXT_MESSAGE}</p>}
                 {m.page_offset !== 0 && <p className="text-xs text-muted-foreground">Printed page = PDF page − {m.page_offset}</p>}
               </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkHasExercise, detectPageOffset, exerciseNumber, guessKind, isScanned, replyLanguage, splitPage } from "@/lib/materials";
+import { chunkHasExercise, detectPageOffset, isAnswerKeyChunk, exerciseNumber, guessKind, isScanned, replyLanguage, splitPage } from "@/lib/materials";
 
 describe("materials rules", () => {
   it("guesses kind from names", () => {
@@ -39,5 +39,21 @@ describe("materials rules", () => {
     expect(replyLanguage("på fråga 20.5, har jag rätt?", "en")).toBe("sv");
     expect(replyLanguage("is this step right?", "sv")).toBe("en");
     expect(replyLanguage(undefined, "sv")).toBe("sv");
+  });
+});
+
+describe("answer key matching", () => {
+  it("finds entries in a textbook answers section", () => {
+    expect(isAnswerKeyChunk("Answers to odd-numbered exercises 20.3 4.2 m/s 20.5 12 N", "20.5", "textbook")).toBe(true);
+    expect(isAnswerKeyChunk("Facit kapitel 20 20.5 a) 3,2 J", "20.5", "textbook")).toBe(true);
+  });
+  it("ignores problem statements and near-miss numbers", () => {
+    expect(isAnswerKeyChunk("Exercise 20.5 A block slides down a ramp", "20.5", "textbook")).toBe(false);
+    expect(isAnswerKeyChunk("Answers to odd-numbered exercises 20.55 3 N", "20.5", "textbook")).toBe(false);
+    expect(isAnswerKeyChunk("Answers to exercises 20.7 3 N", "20.5", "textbook")).toBe(false);
+  });
+  it("accepts solutions in exercise and exam material", () => {
+    expect(isAnswerKeyChunk("Lösning 20.5: v = 3 m/s", "20.5", "exercises")).toBe(true);
+    expect(isAnswerKeyChunk("Solution to 20.5 ...", "20.5", "textbook")).toBe(false);
   });
 });
