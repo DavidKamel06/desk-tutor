@@ -56,9 +56,15 @@ void main() {
   }
   vec3 ratio = clamp(c / max(bg, vec3(0.04)), 0.0, 1.0);
   float lum = dot(ratio, vec3(0.299, 0.587, 0.114));
-  // Soft threshold: paper (ratio near 1) -> white, ink keeps its hue with more contrast.
-  float paper = smoothstep(0.72, 0.9, lum);
-  vec3 ink = pow(ratio, vec3(2.2));
+  // Dividing per channel also removes the light's colour cast, so paper is
+  // neutral here while every pen colour (even light yellow) is not.
+  float chroma = max(ratio.r, max(ratio.g, ratio.b)) - min(ratio.r, min(ratio.g, ratio.b));
+  // Paper = bright AND neutral. Grey paper next to a white line or the logo is
+  // ~0.84 of the local white, so the ramp must end below that.
+  float paper = smoothstep(0.6, 0.8, lum) * (1.0 - smoothstep(0.08, 0.2, chroma));
+  // Ink: more contrast; coloured ink keeps its hue (a gentler curve for light pens).
+  float colourful = smoothstep(0.08, 0.3, chroma);
+  vec3 ink = pow(ratio, vec3(mix(2.2, 1.8, colourful)));
   gl_FragColor = vec4(mix(ink, vec3(1.0), paper), 1.0);
 }`;
 

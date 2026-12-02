@@ -146,6 +146,23 @@ function drawPage(codes: boolean, rand: ReturnType<typeof rng>) {
     ],
     pens[0]!,
   );
+  // Light pens: yellow and orange (must survive background removal).
+  stroke(
+    [
+      { x: 30, y: 285 - 100 },
+      { x: 90, y: 280 - 100 },
+    ],
+    [225, 195, 40],
+    0.5,
+  );
+  stroke(
+    [
+      { x: 110, y: 185 },
+      { x: 175, y: 180 },
+    ],
+    [235, 140, 50],
+    0.5,
+  );
   stroke(
     [
       { x: 40, y: 250 },
