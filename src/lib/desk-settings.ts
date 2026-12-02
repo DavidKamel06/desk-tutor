@@ -45,11 +45,9 @@ export type DeskSettings = {
   answer_mode: AnswerMode;
   voice_on: boolean;
   save_desk_images: boolean;
-  /** Whitelines notebook paper: track the 4 corner codes live. */
-  whitelines: boolean;
-  /** Whitelines: turn the grey paper and lines white, keep the ink. */
-  remove_background: boolean;
 };
+// Whitelines paper and background removal are device prefs in localStorage
+// (src/lib/local-prefs.ts), not columns here.
 
 export const deskSettingsQuery = queryOptions({
   queryKey: ["user_settings"],
@@ -64,8 +62,6 @@ export const deskSettingsQuery = queryOptions({
       answer_mode: (data?.answer_mode as AnswerMode | undefined) ?? "hints_only",
       voice_on: data?.voice_on ?? false,
       save_desk_images: data?.save_desk_images ?? false,
-      whitelines: data?.whitelines ?? true,
-      remove_background: data?.remove_background ?? true,
     };
   },
 });
@@ -83,8 +79,6 @@ export async function saveDeskSettings(patch: Partial<DeskSettings>) {
     answer_mode?: string;
     voice_on?: boolean;
     save_desk_images?: boolean;
-    whitelines?: boolean;
-    remove_background?: boolean;
   } = { user_id: u.user.id, updated_at: new Date().toISOString() };
   if (patch.setup_mode) row.setup_mode = patch.setup_mode;
   if (patch.camera_device_id !== undefined) row.camera_device_id = patch.camera_device_id;
@@ -93,8 +87,6 @@ export async function saveDeskSettings(patch: Partial<DeskSettings>) {
   if (patch.answer_mode) row.answer_mode = patch.answer_mode;
   if (patch.voice_on !== undefined) row.voice_on = patch.voice_on;
   if (patch.save_desk_images !== undefined) row.save_desk_images = patch.save_desk_images;
-  if (patch.whitelines !== undefined) row.whitelines = patch.whitelines;
-  if (patch.remove_background !== undefined) row.remove_background = patch.remove_background;
   const { error } = await supabase.from("user_settings").upsert(row);
   if (error) throw error;
 }

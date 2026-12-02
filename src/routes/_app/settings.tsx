@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PageShell, pageHead } from "@/components/page-shell";
 import { SETUPS } from "@/components/study/desk-panel";
 import { deskSettingsQuery, saveDeskSettings } from "@/lib/desk-settings";
+import { useBoolPref } from "@/lib/local-prefs";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -82,6 +83,9 @@ function DeskSetup() {
   const qc = useQueryClient();
   const { data } = useQuery(deskSettingsQuery);
   const mode = data?.setup_mode ?? "tilted";
+  // Saved on this device (localStorage), shared live with the Study page.
+  const [whitelines, setWhitelines] = useBoolPref("whitelines");
+  const [removeBackground, setRemoveBackground] = useBoolPref("removeBackground");
   const save = useMutation({
     mutationFn: saveDeskSettings,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["user_settings"] }),
@@ -112,7 +116,7 @@ function DeskSetup() {
           <Label htmlFor="whitelines">Whitelines paper</Label>
           <p className="text-sm text-muted-foreground">Finds the page by its four corner codes and follows it live, no calibration needed.</p>
         </div>
-        <Switch id="whitelines" checked={data?.whitelines ?? true} onCheckedChange={(v) => save.mutate({ whitelines: v })} />
+        <Switch id="whitelines" checked={whitelines} onCheckedChange={setWhitelines} />
       </div>
       <div className="flex items-center justify-between">
         <div>
@@ -121,9 +125,9 @@ function DeskSetup() {
         </div>
         <Switch
           id="remove-bg"
-          disabled={!(data?.whitelines ?? true)}
-          checked={data?.remove_background ?? true}
-          onCheckedChange={(v) => save.mutate({ remove_background: v })}
+          disabled={!whitelines}
+          checked={removeBackground}
+          onCheckedChange={setRemoveBackground}
         />
       </div>
     </section>

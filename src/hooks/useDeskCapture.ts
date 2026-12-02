@@ -13,6 +13,7 @@ import { createDeskRenderer, type DeskRenderer } from "@/lib/desk-renderer";
 import { outputToSource, warpedSize, type Mat3 } from "@/lib/homography";
 import { detectPage, detectWhitelinesPage } from "@/lib/page-detect";
 import { createCornerSmoother } from "@/lib/whitelines";
+import { useBoolPref } from "@/lib/local-prefs";
 
 /** Long side of the output canvas, and therefore of the snapshot sent to the tutor. */
 const MAX_OUTPUT_LONG_SIDE = 1600;
@@ -55,8 +56,9 @@ export function useDeskCapture() {
   const deviceId = local.camera_device_id !== undefined ? local.camera_device_id : (settings?.camera_device_id ?? null);
   const cornersByMode = local.corners ?? settings?.corners ?? {};
   const corners: Corners = normalizeCorners(cornersByMode[mode]) ?? DEFAULT_CORNERS;
-  const whitelines = local.whitelines ?? settings?.whitelines ?? true;
-  const removeBackground = local.remove_background ?? settings?.remove_background ?? true;
+  // Device prefs in localStorage, shared with the Settings page.
+  const [whitelines, setWhitelines] = useBoolPref("whitelines");
+  const [removeBackground, setRemoveBackground] = useBoolPref("removeBackground");
   const [tracked, setTracked] = useState<Corners | null>(null);
   const [tracking, setTracking] = useState<TrackingStatus>("off");
 
@@ -71,8 +73,6 @@ export function useDeskCapture() {
   );
 
   const setMode = useCallback((m: SetupMode) => persist({ setup_mode: m }), [persist]);
-  const setWhitelines = useCallback((v: boolean) => persist({ whitelines: v }), [persist]);
-  const setRemoveBackground = useCallback((v: boolean) => persist({ remove_background: v }), [persist]);
   const setCorners = useCallback(
     (c: Corners) => persist({ corners: { ...cornersByMode, [mode]: c } }),
     [persist, cornersByMode, mode],
@@ -199,7 +199,9 @@ export function useDeskCapture() {
         if (c) {
           setTracked(smoother.push(c));
           setTracking("found");
-        } else if (!smoother.current()) {
+        } else {
+          // Codes covered (a hand, the pen) or out of view: keep warping with the
+          // last good corners, but say we're looking.
           setTracking("searching");
         }
       } catch (e) {
