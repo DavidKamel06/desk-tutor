@@ -9,6 +9,7 @@ import {
   type Marker,
 } from "@/lib/whitelines";
 import type { Corners } from "@/lib/desk-settings";
+import { applyHomography, computeHomography } from "@/lib/homography";
 
 const marker = (cx: number, cy: number, s = 0.02): Marker => ({
   center: { x: cx, y: cy },
@@ -49,16 +50,6 @@ describe("Whitelines marker selection", () => {
     ]);
     expect(c?.[0].x).toBeCloseTo(0.08);
     expect(c?.[2].y).toBeCloseTo(0.92);
-  });
-  it("handles a trapezoid from a steep tilt", () => {
-    const c = selectPageFromMarkers([
-      marker(0.35, 0.2, 0.01),
-      marker(0.65, 0.2, 0.01),
-      marker(0.95, 0.85),
-      marker(0.05, 0.85),
-    ]);
-    expect(c?.[0]).toEqual({ x: expect.closeTo(0.34), y: expect.closeTo(0.19) });
-    expect(c?.[3]).toEqual({ x: expect.closeTo(0.03), y: expect.closeTo(0.87) });
   });
   it("needs 4 codes", () =>
     expect(
@@ -143,6 +134,43 @@ const px = (cx: number, cy: number, s = 16): Marker => ({
   area: s * s,
 });
 
+/**
+ * The 4 corner codes of a page whose code OUTER corners land on `page` (pixels),
+ * projected with real perspective: each code is a square of `side` (share of the
+ * page width) in its page corner.
+ */
+function projectedCodes(page: Corners, side = 0.04): Marker[] {
+  const h = computeHomography(
+    [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 0, y: 1 },
+    ],
+    page,
+  );
+  const sx = side;
+  const sy = side / Math.SQRT2; // A4: the same square is a smaller share of the height
+  return [
+    [0, 0],
+    [1 - sx, 0],
+    [1 - sx, 1 - sy],
+    [0, 1 - sy],
+  ].map(([x0, y0]) => {
+    const pts = [
+      { x: x0!, y: y0! },
+      { x: x0! + sx, y: y0! },
+      { x: x0! + sx, y: y0! + sy },
+      { x: x0!, y: y0! + sy },
+    ].map((p) => applyHomography(h, p));
+    const center = {
+      x: pts.reduce((a, p) => a + p.x, 0) / 4,
+      y: pts.reduce((a, p) => a + p.y, 0) / 4,
+    };
+    return { center, pts, area: Math.abs(polygonArea(pts)) };
+  });
+}
+
 describe("marker selection in pixel units", () => {
   const FRAME = 1280 * 720;
 
@@ -173,11 +201,33 @@ describe("marker selection in pixel units", () => {
   });
 
   it("accepts far codes much smaller than near ones when maxAreaRatio allows it (steep tilt)", () => {
-    const four = [px(520, 110, 6), px(770, 110, 6), px(980, 610, 30), px(300, 610, 30)];
-    expect(selectPageFromMarkers(four, { frameArea: FRAME, maxAreaRatio: 8 })).toBeNull(); // 25x in area
+    // Real perspective: the far (top) codes come out ~15x smaller in area.
+    const page: Corners = [
+      { x: 520, y: 110 },
+      { x: 770, y: 110 },
+      { x: 980, y: 610 },
+      { x: 300, y: 610 },
+    ];
+    const four = projectedCodes(page);
+    expect(selectPageFromMarkers(four, { frameArea: FRAME, maxAreaRatio: 8 })).toBeNull();
     const c = selectPageFromMarkers(four, { frameArea: FRAME, maxAreaRatio: 40 });
-    expect(c?.[0]).toEqual({ x: 517, y: 107 });
-    expect(c?.[3]).toEqual({ x: 285, y: 625 });
+    c!.forEach((p, i) => {
+      expect(p.x).toBeCloseTo(page[i]!.x, 6);
+      expect(p.y).toBeCloseTo(page[i]!.y, 6);
+    });
+  });
+
+  it("rejects 4 dark blobs that can't be one page's codes (eyes, hair, shadows)", () => {
+    // Same quad as a real page, but blob sizes that no perspective produces:
+    // big at one far corner, tiny at the near ones.
+    const blobs = [px(520, 110, 30), px(770, 110, 8), px(980, 610, 10), px(300, 610, 24)];
+    expect(selectPageFromMarkers(blobs, { frameArea: FRAME, maxAreaRatio: 40 })).toBeNull();
+  });
+
+  it("rejects blobs that sit inside the page instead of in its corners", () => {
+    // Four equal squares, but each far bigger than a code relative to their quad.
+    const big = [px(500, 200, 90), px(780, 200, 90), px(780, 480, 90), px(500, 480, 90)];
+    expect(selectPageFromMarkers(big, { frameArea: FRAME })).toBeNull();
   });
 
   it("skips a huge blob far outside the page when its size doesn't match the codes", () => {
@@ -200,9 +250,22 @@ describe("marker selection in pixel units", () => {
         y: 360 + dx * Math.sin(a) + dy * Math.cos(a),
       };
     };
-    const centres = [rot(440, 160), rot(840, 160), rot(840, 560), rot(440, 560)];
+    const centres = [rot(440, 80), rot(840, 80), rot(840, 640), rot(440, 640)]; // A4-shaped
     const c = selectPageFromMarkers(
-      [centres[2]!, centres[0]!, centres[3]!, centres[1]!].map((p) => px(p.x, p.y)),
+      // The codes turn with the page.
+      [centres[2]!, centres[0]!, centres[3]!, centres[1]!].map((p) => {
+        const m = px(p.x, p.y);
+        const pts = m.pts.map((q) => {
+          const a = Math.PI / 6;
+          const dx = q.x - p.x;
+          const dy = q.y - p.y;
+          return {
+            x: p.x + dx * Math.cos(a) - dy * Math.sin(a),
+            y: p.y + dx * Math.sin(a) + dy * Math.cos(a),
+          };
+        });
+        return { ...m, pts };
+      }),
       { frameArea: FRAME },
     );
     // Clockwise on screen, starting nearest the top-left.

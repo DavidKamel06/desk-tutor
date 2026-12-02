@@ -7,6 +7,8 @@ import {
   computeHomography,
   orderCorners,
   outputToSource,
+  projectRectangle,
+  rectangleAspect,
   toColumnMajor,
   warpedSize,
 } from "@/lib/homography";
@@ -136,5 +138,53 @@ describe("orderCorners", () => {
       return s + p.x * q.y - q.x * p.y;
     }, 0);
     expect(area).toBeGreaterThan(0); // positive = clockwise on screen (y down)
+  });
+});
+
+describe("rectangleAspect (is this quad an A4 page?)", () => {
+  const principal = { x: 640, y: 360 };
+  const focal = 1000;
+  const views = [
+    { name: "straight on", pitch: 0, yaw: 0, roll: 0 },
+    { name: "tilted lid, steep", pitch: 60, yaw: 0, roll: 0 },
+    { name: "tilted and turned", pitch: 50, yaw: 20, roll: 15 },
+    { name: "held up, angled", pitch: -25, yaw: 30, roll: -8 },
+  ];
+  for (const v of views)
+    it(`recovers 198/285 for a page seen ${v.name}`, () => {
+      const c = projectRectangle(198, 285, {
+        focal,
+        principal,
+        distance: 450,
+        shift: { x: 30, y: 20 },
+        ...v,
+      });
+      const r = rectangleAspect(c, principal, focal);
+      expect(r!.aspect).toBeCloseTo(198 / 285, 1);
+      expect(Math.abs(r!.aspect - 198 / 285) / (198 / 285)).toBeLessThan(0.03);
+    });
+
+  it("still works when the focal length guess is off by 25%", () => {
+    const c = projectRectangle(198, 285, { focal, principal, distance: 450, pitch: 45, yaw: 15 });
+    const r = rectangleAspect(c, principal, focal * 0.75);
+    expect(r!.estimated).toBe(true);
+    expect(r!.focal).toBeCloseTo(focal, -1);
+    expect(Math.abs(r!.aspect - 198 / 285) / (198 / 285)).toBeLessThan(0.05);
+  });
+
+  it("with no sideways turn (focal can't be estimated), a 25% wrong guess still lands within 30% (70° tilt worst)", () => {
+    for (const pitch of [30, 55, 70]) {
+      const c = projectRectangle(198, 285, { focal, principal, distance: 450, pitch });
+      for (const guess of [focal * 0.75, focal * 1.25]) {
+        const r = rectangleAspect(c, principal, guess);
+        expect(r!.estimated).toBe(false);
+        expect(Math.abs(r!.aspect - 198 / 285) / (198 / 285)).toBeLessThan(0.3);
+      }
+    }
+  });
+
+  it("tells a square from an A4 page", () => {
+    const c = projectRectangle(200, 200, { focal, principal, distance: 450, pitch: 50 });
+    expect(rectangleAspect(c, principal, focal)!.aspect).toBeCloseTo(1, 1);
   });
 });

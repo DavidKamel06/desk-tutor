@@ -7,7 +7,12 @@
  * same scale. Normalize to 0–1 afterwards.
  */
 import type { Corners, Point } from "@/lib/desk-settings";
-import { orderCorners } from "@/lib/homography";
+import {
+  applyHomography,
+  computeHomography,
+  orderCorners,
+  rectangleAspect,
+} from "@/lib/homography";
 
 /** One square corner-code candidate: its 4 outline points, centre and area (same units). */
 export type Marker = { center: Point; pts: Point[]; area: number };
@@ -81,16 +86,113 @@ export type SelectOptions = {
   maxCandidates?: number;
   /** Largest allowed area ratio between the biggest and smallest of the 4 codes (perspective makes far codes smaller). */
   maxAreaRatio?: number;
+  /** Size of the analysed frame (same units); enables the "is it A4?" check. */
+  frameWidth?: number;
+  frameHeight?: number;
 };
 
+const A4 = 210 / 297;
+
+/** The outline point of `m` farthest from `centre`: the code's outer corner. */
+function outerPoint(m: Marker, centre: Point): Point {
+  return m.pts.reduce((o, p) => (dist(p, centre) > dist(o, centre) ? p : o), m.pts[0] ?? m.center);
+}
+
+const UNIT: Corners = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+
 /**
- * Pick the 4 markers whose centres form the largest convex quadrilateral, and
- * return the OUTER corner of each (the outline point farthest from the page
- * centre), ordered TL, TR, BR, BL. null when there aren't 4 usable markers.
+ * Do these 4 markers look like ONE flat page's corner codes? Undo the
+ * perspective that their outer corners imply (outer corners -> unit square) and
+ * check, on that flat page, that the codes are about equally large, roughly
+ * square, small, and each in its own corner. Real codes pass at any tilt; dark
+ * blobs that happen to form a quad (eyes, hair, shadows, keys) almost never do.
+ * `markers[i]` belongs to `corners[i]` (TL, TR, BR, BL).
+ */
+export function whyNotCodes(
+  corners: Corners,
+  markers: readonly Marker[],
+  frame?: { width: number; height: number },
+): string | null {
+  let h;
+  try {
+    h = computeHomography(corners, UNIT);
+  } catch {
+    return "homography";
+  }
+  const areas: number[] = [];
+  const ratios: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const m = markers[i]!;
+    const flat = m.pts.map((p) => applyHomography(h, p));
+    const area = Math.abs(polygonArea(flat));
+    const xs = flat.map((p) => p.x);
+    const ys = flat.map((p) => p.y);
+    const w = Math.max(...xs) - Math.min(...xs);
+    const ht = Math.max(...ys) - Math.min(...ys);
+    const corner = UNIT[i]!;
+    // A code is small: ~0.1–0.2% of the page; allow 0.03%–0.8%.
+    if (!(area >= 0.0003 && area <= 0.008)) return "size";
+    // Solid square-ish shape on paper (fills its box).
+    if (!(w > 0 && ht > 0) || area / (w * ht) < 0.55) return "fill";
+    // Tucked into its own corner: the far side of the code is close to the corner.
+    const far = Math.max(
+      ...flat.map((p) => Math.max(Math.abs(p.x - corner.x), Math.abs(p.y - corner.y))),
+    );
+    if (far > 0.12) return "corner";
+    areas.push(area);
+    ratios.push(w / ht);
+  }
+  // Equal codes: same size and same shape on the flat page.
+  if (Math.max(...areas) > 2.5 * Math.min(...areas)) return "sizes differ";
+  if (Math.max(...ratios) > 1.6 * Math.min(...ratios)) return "shapes differ";
+  // On the unit square a square code is (page height / page width) wide per tall:
+  // ~1.41 portrait, ~0.71 landscape.
+  const codeRatio = Math.sqrt(Math.max(...ratios) * Math.min(...ratios));
+  const portrait = codeRatio > 1;
+  if (Math.abs(Math.log(codeRatio * (portrait ? A4 : 1 / A4))) > 0.35) return "code shape not A4";
+  // The page itself has A4 proportions in 3D (needs the camera's frame size).
+  if (frame) {
+    const r = rectangleAspect(
+      corners,
+      { x: frame.width / 2, y: frame.height / 2 },
+      0.8 * Math.max(frame.width, frame.height),
+    );
+    if (!r) return "no 3D rectangle";
+    const want = portrait ? A4 : 1 / A4;
+    if (Math.abs(Math.log(r.aspect / want)) > (r.estimated ? 0.22 : 0.35)) return "page not A4";
+  }
+  return null;
+}
+
+export function codesConsistentOnPage(
+  corners: Corners,
+  markers: readonly Marker[],
+  frame?: { width: number; height: number },
+): boolean {
+  return whyNotCodes(corners, markers, frame) === null;
+}
+
+/**
+ * Pick 4 markers that are a page's corner codes and return the OUTER corner of
+ * each (the outline point farthest from the page centre), ordered TL, TR, BR, BL.
+ * Tries convex quadrilaterals of marker centres from the largest down and takes
+ * the first that passes codesConsistentOnPage. null when none does.
  */
 export function selectPageFromMarkers(
   markers: readonly Marker[],
-  { frameArea = 1, minAreaShare = 0.02, maxCandidates = 24, maxAreaRatio = 8 }: SelectOptions = {},
+  {
+    frameArea = 1,
+    minAreaShare = 0.02,
+    maxCandidates = 24,
+    maxAreaRatio = 8,
+    frameWidth,
+    frameHeight,
+  }: SelectOptions = {},
 ): Corners | null {
   let ms = dedupeMarkers(markers);
   if (ms.length < 4) return null;
@@ -100,7 +202,7 @@ export function selectPageFromMarkers(
   const far = (m: Marker) => Math.hypot(m.center.x - mx, m.center.y - my);
   ms = [...ms].sort((a, b) => far(b) - far(a)).slice(0, maxCandidates);
 
-  let best: { area: number; four: Marker[] } | null = null;
+  const quads: { area: number; four: Marker[] }[] = [];
   const n = ms.length;
   for (let a = 0; a < n; a++)
     for (let b = a + 1; b < n; b++)
@@ -112,18 +214,23 @@ export function selectPageFromMarkers(
           const quad = orderCorners(four.map((m) => m.center));
           if (!isConvex(quad)) continue;
           const area = Math.abs(polygonArea(quad));
-          if (!best || area > best.area) best = { area, four };
+          if (area >= minAreaShare * frameArea) quads.push({ area, four });
         }
-  if (!best || best.area < minAreaShare * frameArea) return null;
-  const centres = best.four.map((m) => m.center);
-  const centre = {
-    x: centres.reduce((s, p) => s + p.x, 0) / 4,
-    y: centres.reduce((s, p) => s + p.y, 0) / 4,
-  };
-  const outer = best.four.map((m) =>
-    m.pts.reduce((o, p) => (dist(p, centre) > dist(o, centre) ? p : o), m.pts[0] ?? m.center),
-  );
-  return orderCorners(outer);
+  quads.sort((p, q) => q.area - p.area);
+  for (const { four } of quads) {
+    const centres = four.map((m) => m.center);
+    const centre = {
+      x: centres.reduce((s, p) => s + p.x, 0) / 4,
+      y: centres.reduce((s, p) => s + p.y, 0) / 4,
+    };
+    const pairs = four.map((m) => ({ m, o: outerPoint(m, centre) }));
+    const corners = orderCorners(pairs.map((p) => p.o));
+    const owners = corners.map((o) => pairs.find((p) => p.o === o)!.m);
+    const frame =
+      frameWidth && frameHeight ? { width: frameWidth, height: frameHeight } : undefined;
+    if (codesConsistentOnPage(corners, owners, frame)) return corners;
+  }
+  return null;
 }
 
 /** Pixel corners -> normalized 0–1 corners of a w x h frame. */

@@ -164,3 +164,113 @@ export function orderCorners(points: readonly Point[]): Corners {
   });
   return [0, 1, 2, 3].map((k) => sorted[(start + k) % 4]!) as Corners;
 }
+
+/**
+ * Width/height of the real-world rectangle seen as quad `c` (TL, TR, BR, BL,
+ * pixels), for a pinhole camera with its optical centre at `principal`
+ * (Zhang & He, "Whiteboard scanning and image enhancement", 2007). The focal
+ * length is estimated from the quad's perspective when that is reliable, else
+ * `focalGuess` (pixels) is used (weak perspective hardly depends on it).
+ * null when no rectangle can look like this quad.
+ */
+export function rectangleAspect(
+  c: Corners,
+  principal: Point,
+  focalGuess: number,
+): { aspect: number; focal: number; estimated: boolean } | null {
+  // Centre on the optical axis and scale by the focal guess: numbers near 1.
+  const s = focalGuess;
+  const m = (p: Point): [number, number, number] => [
+    (p.x - principal.x) / s,
+    (p.y - principal.y) / s,
+    1,
+  ];
+  const cross = (a: number[], b: number[]) => [
+    a[1]! * b[2]! - a[2]! * b[1]!,
+    a[2]! * b[0]! - a[0]! * b[2]!,
+    a[0]! * b[1]! - a[1]! * b[0]!,
+  ];
+  const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+  const m1 = m(c[0]); // TL
+  const m2 = m(c[1]); // TR
+  const m3 = m(c[3]); // BL
+  const m4 = m(c[2]); // BR
+  const m14 = cross(m1, m4);
+  const d2 = dot(cross(m2, m4), m3);
+  const d3 = dot(cross(m3, m4), m2);
+  if (Math.abs(d2) < 1e-12 || Math.abs(d3) < 1e-12) return null;
+  const k2 = dot(m14, m3) / d2;
+  const k3 = dot(m14, m2) / d3;
+  if (!(k2 > 0 && k3 > 0)) return null; // not a convex view of a plane in front of the camera
+  const n2 = m2.map((v, i) => k2 * v - m1[i]!);
+  const n3 = m3.map((v, i) => k3 * v - m1[i]!);
+  // Focal length (in units of the guess) from the two vanishing directions.
+  let f2 = 1;
+  let estimated = false;
+  const den = n2[2]! * n3[2]!;
+  if (Math.abs(den) > 1e-4) {
+    const est = -(n2[0]! * n3[0]! + n2[1]! * n3[1]!) / den;
+    if (est > 0.25 && est < 4) {
+      f2 = est; // trust it only when plausible (0.5x–2x the guess)
+      estimated = true;
+    }
+  }
+  // n^T B n with B ~ (K^-T K^-1) = diag(1, 1, f^2) in these centred, scaled units.
+  const q = (n: number[]) => n[0]! * n[0]! + n[1]! * n[1]! + f2 * n[2]! * n[2]!;
+  const aspect = Math.sqrt(q(n2) / q(n3));
+  return Number.isFinite(aspect) && aspect > 0
+    ? { aspect, focal: Math.sqrt(f2) * s, estimated }
+    : null;
+}
+
+/**
+ * Where the 4 corners of a w x h (mm) rectangle land in a camera image:
+ * a pinhole camera with focal `focal` (px) and optical centre `principal`,
+ * looking at the rectangle's centre from `distance` mm, rotated by `pitch`
+ * (tilt away), `yaw` and `roll` (degrees), shifted by `shift` (mm, camera axes).
+ * Used to build realistic test views.
+ */
+export function projectRectangle(
+  w: number,
+  h: number,
+  {
+    focal,
+    principal,
+    distance,
+    pitch = 0,
+    yaw = 0,
+    roll = 0,
+    shift = { x: 0, y: 0 },
+  }: {
+    focal: number;
+    principal: Point;
+    distance: number;
+    pitch?: number;
+    yaw?: number;
+    roll?: number;
+    shift?: Point;
+  },
+): Corners {
+  const rad = Math.PI / 180;
+  const [cp, sp] = [Math.cos(pitch * rad), Math.sin(pitch * rad)];
+  const [cy, sy] = [Math.cos(yaw * rad), Math.sin(yaw * rad)];
+  const [cr, sr] = [Math.cos(roll * rad), Math.sin(roll * rad)];
+  const project = (x: number, y: number): Point => {
+    // roll (in the page plane), then pitch (about x), then yaw (about y)
+    let X = x * cr - y * sr;
+    let Y = x * sr + y * cr;
+    let Z = 0;
+    [Y, Z] = [Y * cp - Z * sp, Y * sp + Z * cp];
+    [X, Z] = [X * cy + Z * sy, -X * sy + Z * cy];
+    X += shift.x;
+    Y += shift.y;
+    Z += distance;
+    return { x: principal.x + (focal * X) / Z, y: principal.y + (focal * Y) / Z };
+  };
+  return [
+    project(-w / 2, -h / 2),
+    project(w / 2, -h / 2),
+    project(w / 2, h / 2),
+    project(-w / 2, h / 2),
+  ];
+}

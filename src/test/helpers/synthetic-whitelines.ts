@@ -43,6 +43,8 @@ export type SceneOptions = {
   codes?: boolean;
   /** A laptop keyboard (grid of dark keys) along the bottom of the frame. */
   keyboard?: boolean;
+  /** Dark square-ish spots of random size around the page (eyes, hair, shadows, clutter); anywhere when codes is false. */
+  distractors?: number;
   seed?: number;
 };
 
@@ -223,7 +225,41 @@ export function renderScene(o: SceneOptions): { image: ImageLike; truth: Corners
     const ky = (y - H * 0.86 - 6) % 34;
     return x > 20 && kx < 48 && ky >= 0 && ky < 26 ? [26, 26, 30] : [176, 176, 182];
   };
+  // Distractors: dark, slightly rounded squares of random size, drawn over everything.
+  // They stay off the page (a face, hair, clutter around it, not on top of the codes).
+  const xs = o.page.map((p) => p.x);
+  const ys = o.page.map((p) => p.y);
+  const offPage = (x: number, y: number) =>
+    x < Math.min(...xs) - 30 ||
+    x > Math.max(...xs) + 30 ||
+    y < Math.min(...ys) - 30 ||
+    y > Math.max(...ys) + 30;
+  const spots: { x: number; y: number; s: number; a: number; v: number }[] = [];
+  for (let tries = 0; spots.length < (o.distractors ?? 0) && tries < 10_000; tries++) {
+    const x = rand.next() * W;
+    const y = rand.next() * H;
+    const spot = {
+      x,
+      y,
+      s: 6 + rand.next() * 34,
+      a: rand.next() * Math.PI,
+      v: 20 + rand.next() * 40,
+    };
+    if (o.codes === false || offPage(x, y)) spots.push(spot);
+  }
+  const spotAt = (x: number, y: number): RGB | null => {
+    for (const p of spots) {
+      const dx = x - p.x;
+      const dy = y - p.y;
+      const u = Math.abs(dx * Math.cos(p.a) + dy * Math.sin(p.a));
+      const v = Math.abs(-dx * Math.sin(p.a) + dy * Math.cos(p.a));
+      if (u < p.s / 2 && v < p.s / 2.6) return [p.v, p.v * 0.9, p.v * 0.85];
+    }
+    return null;
+  };
   const sample = (fx: number, fy: number): RGB => {
+    const spot = spotAt(fx, fy);
+    if (spot) return spot;
     const key = keyAt(fx, fy);
     if (key) return key;
     const p = applyHomography(frameToPage, { x: fx, y: fy });

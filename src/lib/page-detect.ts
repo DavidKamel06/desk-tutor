@@ -367,7 +367,13 @@ export function findWhitelinesInImage(cv: CV, img: ImageLike): WhitelinesResult 
     const gray = toGray(cv, img, keep);
     // Near and far codes differ a lot in size at a steep tilt (~30x in area).
     const select = (ms: Marker[]) =>
-      selectPageFromMarkers(ms, { frameArea: w * h, minAreaShare: 0.02, maxAreaRatio: 40 });
+      selectPageFromMarkers(ms, {
+        frameArea: w * h,
+        frameWidth: w,
+        frameHeight: h,
+        minAreaShare: 0.02,
+        maxAreaRatio: 40,
+      });
     const markers = dropClustered(markerCandidatesFromGray(cv, gray));
     const corners = select(markers);
     if (corners) return { corners: normalizeTo(corners, w, h), markers: 4, via: "markers" };
