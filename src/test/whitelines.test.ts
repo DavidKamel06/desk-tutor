@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dropClustered,
+  createCaptureGate,
   isSteady,
   normalizeTo,
   polygonArea,
@@ -99,6 +100,34 @@ describe("isSteady (page held still before capture)", () => {
     const moved = sq(0);
     moved[2] = { x: 0.95, y: 0.9 };
     expect(isSteady(sq(0), moved)).toBe(false);
+  });
+});
+
+describe("createCaptureGate (when to take the still)", () => {
+  it("captures on the second detection when the page is held still", () => {
+    const g = createCaptureGate();
+    expect(g.push(sq(0)).decision).toBe("wait");
+    expect(g.push(sq(0.005)).decision).toBe("capture");
+  });
+
+  it("captures anyway after maxWaits detections of a moving page (never waits forever)", () => {
+    const g = createCaptureGate({ maxWaits: 4 });
+    const moves = [0, 0.05, 0.1, 0.15].map((o) => g.push(sq(o)).decision);
+    expect(moves).toEqual(["wait", "wait", "wait", "capture"]);
+  });
+
+  it("starts over when the codes are lost", () => {
+    const g = createCaptureGate({ maxWaits: 3 });
+    g.push(sq(0));
+    g.push(sq(0.05));
+    g.miss();
+    expect(g.push(sq(0.1)).decision).toBe("wait");
+  });
+
+  it("reports how far the page moved", () => {
+    const g = createCaptureGate();
+    g.push(sq(0));
+    expect(g.push(sq(0.03)).move).toBeCloseTo(0.03);
   });
 });
 

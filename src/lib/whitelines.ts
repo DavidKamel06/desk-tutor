@@ -131,12 +131,49 @@ export function normalizeTo(c: Corners, w: number, h: number): Corners {
   return c.map((p) => ({ x: p.x / w, y: p.y / h })) as Corners;
 }
 
+/** Largest corner movement between two detections (normalized units). */
+export function maxCornerMove(a: Corners, b: Corners): number {
+  return Math.max(...a.map((p, i) => dist(p, b[i]!)));
+}
+
 /**
  * True when two detections of the same page are close enough to call the page
- * held still: no corner moved more than `tol` (normalized; 0.008 = 0.8% of the
- * frame). A still page means a sharp, well-placed capture.
+ * held still: no corner moved more than `tol` (normalized; 0.015 = 1.5% of the
+ * frame: ~29 px across and ~16 px up/down in a 1080p frame).
  */
-export function isSteady(prev: Corners | null, next: Corners, tol = 0.008): boolean {
+export function isSteady(prev: Corners | null, next: Corners, tol = 0.015): boolean {
   if (!prev) return false;
-  return next.every((p, i) => dist(p, prev[i]!) <= tol);
+  return maxCornerMove(prev, next) <= tol;
+}
+
+/**
+ * Decides when to capture while the page is in view: as soon as two detections
+ * in a row agree (page held still), or, if the page keeps moving (a hand holding
+ * it up), after `maxWaits` detections in a row anyway, so it never waits forever.
+ * A detection without the codes (miss) starts over.
+ */
+export function createCaptureGate({
+  tol = 0.015,
+  maxWaits = 4,
+}: { tol?: number; maxWaits?: number } = {}) {
+  let prev: Corners | null = null;
+  let waits = 0;
+  return {
+    /** Feed a detection with all 4 codes; "capture" means: use this frame. */
+    push(c: Corners): { decision: "capture" | "wait"; move: number | null } {
+      const move = prev ? maxCornerMove(prev, c) : null;
+      if (isSteady(prev, c, tol) || waits + 1 >= maxWaits) {
+        prev = null;
+        waits = 0;
+        return { decision: "capture", move };
+      }
+      prev = c;
+      waits++;
+      return { decision: "wait", move };
+    },
+    miss() {
+      prev = null;
+      waits = 0;
+    },
+  };
 }

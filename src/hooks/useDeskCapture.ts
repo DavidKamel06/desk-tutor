@@ -12,7 +12,7 @@ import {
 import { createDeskRenderer, type DeskRenderer } from "@/lib/desk-renderer";
 import { outputToSource, warpedSize, type Mat3 } from "@/lib/homography";
 import { detectPage, detectWhitelinesPage } from "@/lib/page-detect";
-import { isSteady } from "@/lib/whitelines";
+import { createCaptureGate } from "@/lib/whitelines";
 import { useBoolPref } from "@/lib/local-prefs";
 
 /** Long side of the output canvas, and therefore of the snapshot sent to the tutor. */
@@ -242,7 +242,8 @@ export function useDeskCapture() {
     setTracking("searching");
     let busy = false;
     let alive = true;
-    let prev: Corners | null = null;
+    // Capture when the page is held still, or after ~2 s in view regardless.
+    const gate = createCaptureGate({ maxWaits: 4 });
     let id = 0;
     const tick = async () => {
       if (busy) return;
@@ -252,15 +253,18 @@ export function useDeskCapture() {
         if (!alive || !d) return;
         const { frame, w, h, corners: c } = d;
         if (!c) {
-          prev = null;
+          gate.miss();
           setTracking("searching");
           return;
         }
         // A photo can't move: capture at once. A camera: wait for a still page.
-        if (stream && !isSteady(prev, c)) {
-          prev = c;
-          setTracking("steadying");
-          return;
+        if (stream) {
+          const g = gate.push(c);
+          console.info("Whitelines: codes found, moved", g.move === null ? "-" : `${(g.move * 100).toFixed(2)}%`, "->", g.decision);
+          if (g.decision === "wait") {
+            setTracking("steadying");
+            return;
+          }
         }
         const out = captureStill(frame, w, h, c);
         if (!out) return;
@@ -301,22 +305,25 @@ export function useDeskCapture() {
     if (!whitelines || !stream) return { image: await snapshotRef.current(), fresh: false };
     const canvas = (freshFrameRef.current ??= document.createElement("canvas"));
     const until = Date.now() + FRESH_TIMEOUT_MS;
-    let prev: Corners | null = null;
+    const gate = createCaptureGate({ maxWaits: 8 }); // 8 x 250 ms: ~2 s in view at most
     setTracking("searching");
     while (Date.now() < until) {
       try {
         const d = await detectFrame(canvas);
         const c = d?.corners ?? null;
-        if (d && c && isSteady(prev, c)) {
+        if (!d || !c) {
+          gate.miss();
+          setTracking("searching");
+        } else if (gate.push(c).decision === "capture") {
           const out = captureStill(d.frame, d.w, d.h, c);
           if (out) {
             setStill(out);
             setTracking("captured");
             return { image: out.toDataURL("image/jpeg", SNAPSHOT_QUALITY), fresh: true };
           }
+        } else {
+          setTracking("steadying");
         }
-        prev = c;
-        setTracking(c ? "steadying" : "searching");
       } catch (e) {
         console.error("fresh capture failed", e);
       }
