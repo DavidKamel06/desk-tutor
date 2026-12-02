@@ -152,7 +152,6 @@ function CourseDetail() {
 function Literature({ courseId }: { courseId: string }) {
   const qc = useQueryClient();
   const { data: materials = [] } = useQuery(materialsQuery(courseId));
-  const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
 
@@ -160,49 +159,12 @@ function Literature({ courseId }: { courseId: string }) {
     folderRef.current?.setAttribute("webkitdirectory", "");
   }, []);
 
-  const addRef = useRef<(files: File[]) => void>(() => {});
-  // Page-wide drop: the browser must never open a dropped PDF itself.
-  useEffect(() => {
-    let depth = 0;
-    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
-    const onEnter = (e: DragEvent) => {
-      e.preventDefault();
-      if (hasFiles(e)) {
-        depth++;
-        setOver(true);
-      }
-    };
-    const onOver = (e: DragEvent) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    };
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setOver(false);
-    };
-    const onDrop = (e: DragEvent) => {
-      e.preventDefault();
-      depth = 0;
-      setOver(false);
-      addRef.current(droppedFiles(e.dataTransfer));
-    };
-    document.addEventListener("dragenter", onEnter);
-    document.addEventListener("dragover", onOver);
-    document.addEventListener("dragleave", onLeave);
-    document.addEventListener("drop", onDrop);
-    return () => {
-      document.removeEventListener("dragenter", onEnter);
-      document.removeEventListener("dragover", onOver);
-      document.removeEventListener("dragleave", onLeave);
-      document.removeEventListener("drop", onDrop);
-    };
-  }, []);
 
   const [progress, setProgress] = useState<{ name: string; fraction: number; label: string } | null>(null);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["materials", courseId] });
     qc.invalidateQueries({ queryKey: ["courses"] });
+    qc.invalidateQueries({ queryKey: ["material-count", courseId] });
   };
 
   const add = useMutation({
@@ -232,10 +194,6 @@ function Literature({ courseId }: { courseId: string }) {
     onError: (e) => toast.error(e instanceof Error && e.message === "no-pdf" ? "Only PDF files are accepted." : "Couldn't add files."),
   });
 
-  addRef.current = (files) => {
-    if (!add.isPending && files.length) add.mutate(files);
-  };
-
   const remove = useMutation({
     mutationFn: async (m: { id: string; file_path: string | null }) => deleteMaterial(m.id, m.file_path),
     onSuccess: () => {
@@ -259,16 +217,8 @@ function Literature({ courseId }: { courseId: string }) {
       <div
         className={cn(
           "paper-grain mt-4 flex flex-col items-center rounded-xl border-2 border-dashed bg-paper p-8 text-center",
-          over && "border-primary bg-accent",
         )}
       >
-        {over && (
-          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-primary/15 backdrop-blur-sm">
-            <div className="rounded-2xl border-2 border-dashed border-primary bg-paper px-12 py-10 text-2xl font-semibold text-primary">
-              Släpp PDF:en här
-            </div>
-          </div>
-        )}
         <Upload className="mb-2 size-6 text-primary" />
         <p className="font-medium">Släpp PDF:er var som helst på sidan</p>
         <p className="text-sm text-muted-foreground">Flera filer eller en hel mapp</p>
@@ -327,12 +277,3 @@ function Literature({ courseId }: { courseId: string }) {
   );
 }
 
-/** Files from a drop; falls back to dataTransfer.items when .files is empty. */
-function droppedFiles(dt: DataTransfer | null): File[] {
-  if (!dt) return [];
-  if (dt.files.length) return Array.from(dt.files);
-  return Array.from(dt.items)
-    .filter((i) => i.kind === "file")
-    .map((i) => i.getAsFile())
-    .filter((f): f is File => f !== null);
-}

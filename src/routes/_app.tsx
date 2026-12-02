@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, GraduationCap, Layers, LogOut, NotebookPen, Settings, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { PdfDropZone } from "@/components/pdf-drop-zone";
 
 export const Route = createFileRoute("/_app")({
   component: AppLayout,
@@ -69,6 +70,7 @@ function AppLayout() {
       <div className="min-w-0 flex-1">
         <Outlet />
       </div>
+      <PdfDropZone />
     </div>
   );
 }

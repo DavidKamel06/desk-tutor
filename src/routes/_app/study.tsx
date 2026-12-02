@@ -23,6 +23,8 @@ import { DeskPanel } from "@/components/study/desk-panel";
 import { Conversation } from "@/components/study/conversation";
 import { useQuery } from "@tanstack/react-query";
 import { coursesQuery } from "@/lib/courses";
+import { STUDY_COURSE_KEY } from "@/components/pdf-drop-zone";
+import { supabase } from "@/integrations/supabase/client";
 import {
   WELCOME,
   newId,
@@ -69,6 +71,21 @@ function Study() {
   const [pending, setPending] = useState<ChatMessage[]>([]);
   const [focus, setFocus] = useState<FocusRegion | null>(null);
   const course = active.find((c) => c.id === courseId);
+  useEffect(() => {
+    if (courseId) localStorage.setItem(STUDY_COURSE_KEY, courseId);
+  }, [courseId]);
+  const { data: materialCount } = useQuery({
+    queryKey: ["material-count", courseId],
+    enabled: Boolean(courseId),
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("course_materials")
+        .select("id", { count: "exact", head: true })
+        .eq("course_id", courseId);
+      if (error) throw error;
+      return count ?? 0;
+    },
+  });
   const { data: saved = [] } = useQuery({ ...sessionMessagesQuery(courseId || null), enabled: Boolean(courseId) });
   const messages = saved.length || pending.length ? [...saved, ...pending] : WELCOME;
   const days = daysUntil(course?.exam_date ?? null);
@@ -176,7 +193,7 @@ function Study() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[3fr_2fr] gap-5 p-5">
         <div className="flex min-h-0 flex-col gap-4">
-          {course && course.material_count === 0 && (
+          {course && materialCount === 0 && (
             <Link
               to="/courses/$courseId"
               params={{ courseId: course.id }}
