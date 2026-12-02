@@ -1,3 +1,4 @@
+import { mergeEditedFields } from "@/lib/course-edits";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -45,7 +46,14 @@ function CourseDetail() {
   const save = useMutation({
     mutationFn: async (d: CourseRow) => {
       const { id: _id, user_id: _u, created_at: _c, ...rest } = d;
-      const { error } = await supabase.from("courses").update(rest).eq("id", courseId);
+      // Remember hand-edited fields so a Canvas refresh never overwrites them.
+      const manually_edited_fields = course
+        ? mergeEditedFields(course, d, course.manually_edited_fields ?? [])
+        : (d.manually_edited_fields ?? []);
+      const { error } = await supabase
+        .from("courses")
+        .update({ ...rest, manually_edited_fields })
+        .eq("id", courseId);
       if (error) throw error;
     },
     onSuccess: () => {

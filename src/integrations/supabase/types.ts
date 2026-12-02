@@ -22,6 +22,7 @@ export type Database = {
           id: string
           kind: string
           page_count: number | null
+          page_offset: number
           status: string
           title: string
           user_id: string
@@ -34,6 +35,7 @@ export type Database = {
           id?: string
           kind?: string
           page_count?: number | null
+          page_offset?: number
           status?: string
           title?: string
           user_id?: string
@@ -45,6 +47,7 @@ export type Database = {
           id?: string
           kind?: string
           page_count?: number | null
+          page_offset?: number
           status?: string
           title?: string
           user_id?: string
@@ -72,6 +75,8 @@ export type Database = {
           language: string
           last_synced_at: string | null
           learning_outcomes: string
+          literature_list: NonNullable<Json>
+          manually_edited_fields: string[]
           my_notes: string
           name: string
           status: string
@@ -92,6 +97,8 @@ export type Database = {
           language?: string
           last_synced_at?: string | null
           learning_outcomes?: string
+          literature_list?: NonNullable<Json>
+          manually_edited_fields?: string[]
           my_notes?: string
           name?: string
           status?: string
@@ -111,6 +118,8 @@ export type Database = {
           language?: string
           last_synced_at?: string | null
           learning_outcomes?: string
+          literature_list?: NonNullable<Json>
+          manually_edited_fields?: string[]
           my_notes?: string
           name?: string
           status?: string
@@ -401,6 +410,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      search_material_chunks: {
+        Args: { p_course_id: string; p_limit?: number; p_query: string }
+        Returns: {
+          content: string
+          material_id: string
+          page_number: number
+          rank: number
+          title: string
+        }[]
+      }
       seed_my_account: { Args: Record<PropertyKey, never>; Returns: undefined }
     }
     Enums: {

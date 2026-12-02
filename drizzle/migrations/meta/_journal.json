@@ -22,6 +22,13 @@
       "when": 1796227483896,
       "tag": "0002_wire_tutor",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796227676858,
+      "tag": "0003_canvas_prep_and_search",
+      "breakpoints": true
     }
   ]
 }

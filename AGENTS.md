@@ -39,3 +39,6 @@ use the editor.
 - Every tutor turn goes through `runTutorTurn` in `src/lib/study-session.ts` (one session per course per day, saves both messages, logs mistakes, saves cards). Why: Study and Mistake log share the same side effects.
 - Spaced repetition and hint-level rules live in `src/lib/srs.ts`, tested in `src/test/srs.test.ts`. Why: pure, testable rules.
 - Desk snapshots are never stored; `save_desk_images` is only persisted until storing is built. Why: privacy default.
+- Canvas import/refresh will run in a TanStack server function (`src/lib/canvas.functions.ts`) using the `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` secrets (not yet added; set in Project Settings → Secrets), never from the browser, and must skip fields listed in `courses.manually_edited_fields`. Why: keys stay server-side and manual edits win.
+- Course detail saves add each changed field name to `courses.manually_edited_fields` via `src/lib/course-edits.ts`. Why: Canvas refresh needs to know what the user touched.
+- Literature full-text search goes through the `search_material_chunks` RPC (security invoker, owner RLS); askTutor tries page match first, then this RPC. Printed page = PDF page index − `course_materials.page_offset`.

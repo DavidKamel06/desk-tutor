@@ -116,13 +116,16 @@ async function findChunks(db: Db, courseId: string, page: number | null, terms: 
     .filter((w) => w.length > 2)
     .slice(0, 12);
   if (words.length && out.length < 6) {
-    const { data } = await db
-      .from("material_chunks")
-      .select(cols)
-      .eq("course_id", courseId)
-      .textSearch("search", words.join(" | "), { config: "simple" })
-      .limit(6);
-    for (const c of (data ?? []) as unknown as Chunk[]) if (!out.some((o) => o.id === c.id)) out.push(c);
+    const { data } = await db.rpc("search_material_chunks", {
+      p_course_id: courseId,
+      p_query: words.join(" or "),
+      p_limit: 6,
+    });
+    for (const r of data ?? []) {
+      const id = `${r.material_id}:${r.page_number}:${r.content.slice(0, 40)}`;
+      if (out.some((o) => o.id === id || (o.page_number === r.page_number && o.content === r.content))) continue;
+      out.push({ id, page_number: r.page_number, content: r.content, course_materials: { title: r.title } });
+    }
   }
   // Cap total excerpt size at ~5000 characters.
   const kept: Chunk[] = [];
