@@ -34,4 +34,5 @@ use the editor.
 - Tutor messages render through `src/components/tutor-markdown.tsx` (react-markdown + KaTeX + highlight.js). Why: one place for math/code rendering.
 - Course data is read and written from the browser with the Supabase client under owner-only RLS; first sign-in calls the `seed_my_account()` RPC (idempotent). Why: single user, no server logic needed yet.
 - Canvas import/refresh and material upload are placeholders. Why: to be implemented later by the user (Claude Code).
+- Desk capture lives in `src/hooks/useDeskCapture.ts`; setup mode, camera id and per-mode normalized corners (raw-camera coords) are in `user_settings`. Perspective warp and auto-detect are placeholders for Claude Code.
 - Study actions are placeholders in `src/lib/study-data.ts` until AI is wired. Why: user asked for stubs first.

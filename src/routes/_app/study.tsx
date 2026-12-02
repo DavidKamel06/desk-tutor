@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { Crop } from "lucide-react";
+import { useDeskCapture } from "@/hooks/useDeskCapture";
+import { CalibrateDialog } from "@/components/study/calibrate-dialog";
 import { CheckCheck, Lightbulb, Layers, MessageCircleQuestion, Mic, MicOff, Video } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -16,7 +18,6 @@ import {
   type AnswerMode,
   type ChatMessage,
   type Lang,
-  type SetupMode,
 } from "@/lib/study-data";
 
 export const Route = createFileRoute("/_app/study")({
@@ -42,29 +43,13 @@ function Study() {
   const [lang, setLang] = useState<Lang>("en");
   const [mode, setMode] = useState<AnswerMode>("socratic");
   const [hint, setHint] = useState(1);
-  const [setup, setSetup] = useState<SetupMode>("tilted");
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const desk = useDeskCapture();
+  const [calibrating, setCalibrating] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(WELCOME);
   const course = active.find((c) => c.id === courseId);
 
-  useEffect(() => () => stream?.getTracks().forEach((t) => t.stop()), [stream]);
-
   const tutorSay = (action: string) =>
     setMessages((m) => [...m, { id: newId(), role: "tutor", text: placeholderReply(action, lang, hint) }]);
-
-  async function connectDesk() {
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      setStream(null);
-      return;
-    }
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
-      setStream(s);
-    } catch {
-      toast.error("Couldn't open the camera. Allow camera access in your browser and try again.");
-    }
-  }
 
   return (
     <div className="flex h-screen flex-col">
@@ -117,10 +102,27 @@ function Study() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[3fr_2fr] gap-5 p-5">
         <div className="flex min-h-0 flex-col gap-4">
-          <DeskPanel stream={stream} setup={setup} onSetup={setSetup} />
+          <DeskPanel desk={desk} />
           <div className="flex flex-wrap gap-2">
-            <Button size="lg" onClick={connectDesk}>
-              <Video className="size-4" /> {stream ? "Disconnect desk" : "Connect desk"}
+            <Button size="lg" onClick={() => (desk.stream ? desk.stop() : desk.start())}>
+              <Video className="size-4" /> {desk.stream ? "Disconnect desk" : "Connect desk"}
+            </Button>
+            {desk.devices.length > 1 && (
+              <Select value={desk.deviceId ?? ""} onValueChange={desk.chooseCamera}>
+                <SelectTrigger className="h-10 w-48" aria-label="Camera">
+                  <SelectValue placeholder="Camera" />
+                </SelectTrigger>
+                <SelectContent>
+                  {desk.devices.map((d, i) => (
+                    <SelectItem key={d.deviceId} value={d.deviceId}>
+                      {d.label || `Camera ${i + 1}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            <Button size="lg" variant="outline" onClick={() => setCalibrating(true)} disabled={!desk.active}>
+              <Crop className="size-4" /> Calibrate desk
             </Button>
             <Button size="lg" variant="outline" onClick={() => tutorSay("check")}>
               <CheckCheck className="size-4" /> Check my work
@@ -136,6 +138,7 @@ function Study() {
             </Button>
           </div>
         </div>
+        <CalibrateDialog desk={desk} open={calibrating} onOpenChange={setCalibrating} />
         <Conversation
           messages={messages}
           onSend={(t) => {

@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PageShell, pageHead } from "@/components/page-shell";
+import { SETUPS } from "@/components/study/desk-panel";
+import { deskSettingsQuery, saveDeskSettings } from "@/lib/desk-settings";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/settings")({
   component: Settings,
@@ -48,6 +51,7 @@ function Settings() {
 
   return (
     <PageShell title="Settings" intro="What the tutor knows about you.">
+      <DeskSetup />
       <section className="space-y-4 rounded-xl border bg-paper p-6">
         <h2 className="text-xl font-semibold">Student background</h2>
         <div className="grid grid-cols-2 gap-4">
@@ -67,5 +71,38 @@ function Settings() {
         <Button onClick={() => save.mutate()} disabled={save.isPending}>Save</Button>
       </section>
     </PageShell>
+  );
+}
+
+function DeskSetup() {
+  const qc = useQueryClient();
+  const { data } = useQuery(deskSettingsQuery);
+  const mode = data?.setup_mode ?? "tilted";
+  const save = useMutation({
+    mutationFn: saveDeskSettings,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["user_settings"] }),
+    onError: () => toast.error("Couldn't save. Try again."),
+  });
+  return (
+    <section className="mb-6 space-y-4 rounded-xl border bg-paper p-6">
+      <h2 className="text-xl font-semibold">Desk camera setup</h2>
+      <div className="grid grid-cols-3 gap-3">
+        {SETUPS.map(({ id, title, desc, icon: Icon }) => (
+          <button
+            key={id}
+            aria-pressed={mode === id}
+            onClick={() => save.mutate({ setup_mode: id })}
+            className={cn(
+              "rounded-lg border bg-background p-4 text-left transition-colors hover:border-primary",
+              mode === id && "border-primary ring-2 ring-primary/20",
+            )}
+          >
+            <Icon className="mb-2 size-5 text-primary" />
+            <div className="font-medium">{title}</div>
+            <p className="mt-1 text-sm leading-snug text-muted-foreground">{desc}</p>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

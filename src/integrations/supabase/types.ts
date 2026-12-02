@@ -353,6 +353,31 @@ export type Database = {
         }
         Relationships: []
       }
+      user_settings: {
+        Row: {
+          camera_device_id: string | null
+          corners: NonNullable<Json>
+          setup_mode: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          camera_device_id?: string | null
+          corners?: NonNullable<Json>
+          setup_mode?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          camera_device_id?: string | null
+          corners?: NonNullable<Json>
+          setup_mode?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

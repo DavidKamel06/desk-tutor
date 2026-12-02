@@ -8,6 +8,13 @@
       "when": 1796226582453,
       "tag": "0000_desk_tutor_core",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796226891164,
+      "tag": "0001_user_settings",
+      "breakpoints": true
     }
   ]
 }
