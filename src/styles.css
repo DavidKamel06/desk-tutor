@@ -8,6 +8,8 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
+@import "highlight.js/styles/github.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -30,6 +32,11 @@
  */
 
 @theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Literata", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-paper: var(--paper);
+  --color-ink-soft: var(--ink-soft);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -73,39 +80,41 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.984 0.003 247.858);
-  --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.208 0.042 265.755);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.968 0.007 247.896);
-  --sidebar-accent-foreground: oklch(0.208 0.042 265.755);
-  --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.704 0.04 256.788);
+  --radius: 0.5rem;
+  --background: oklch(0.975 0.012 85);
+  --paper: oklch(0.99 0.008 85);
+  --foreground: oklch(0.26 0.02 60);
+  --ink-soft: oklch(0.45 0.02 60);
+  --card: oklch(0.99 0.008 85);
+  --card-foreground: oklch(0.26 0.02 60);
+  --popover: oklch(0.99 0.008 85);
+  --popover-foreground: oklch(0.26 0.02 60);
+  --primary: oklch(0.47 0.085 175);
+  --primary-foreground: oklch(0.985 0.01 85);
+  --secondary: oklch(0.945 0.015 85);
+  --secondary-foreground: oklch(0.26 0.02 60);
+  --muted: oklch(0.945 0.015 85);
+  --muted-foreground: oklch(0.5 0.02 60);
+  --accent: oklch(0.93 0.03 175);
+  --accent-foreground: oklch(0.3 0.06 175);
+  --destructive: oklch(0.55 0.17 30);
+  --destructive-foreground: oklch(0.985 0.01 85);
+  --border: oklch(0.89 0.02 80);
+  --input: oklch(0.87 0.02 80);
+  --ring: oklch(0.47 0.085 175);
+  --chart-1: oklch(0.47 0.085 175);
+  --chart-2: oklch(0.6 0.06 175);
+  --chart-3: oklch(0.7 0.04 175);
+  --chart-4: oklch(0.8 0.03 175);
+  --chart-5: oklch(0.88 0.02 175);
+  --sidebar: oklch(0.955 0.014 85);
+  --sidebar-foreground: oklch(0.26 0.02 60);
+  --sidebar-primary: oklch(0.47 0.085 175);
+  --sidebar-primary-foreground: oklch(0.985 0.01 85);
+  --sidebar-accent: oklch(0.92 0.02 85);
+  --sidebar-accent-foreground: oklch(0.26 0.02 60);
+  --sidebar-border: oklch(0.89 0.02 80);
+  --sidebar-ring: oklch(0.47 0.085 175);
 }
 
 .dark {
@@ -154,3 +163,23 @@
     color: var(--color-foreground);
   }
 }
+
+@layer base {
+  html { font-size: 17px; }
+  body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-serif); }
+}
+
+@utility paper-grain {
+  background-image: radial-gradient(color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.tutor-prose { font-family: var(--font-serif); line-height: 1.65; font-size: 1.02rem; }
+.tutor-prose p { margin: 0.4em 0; }
+.tutor-prose ul, .tutor-prose ol { margin: 0.4em 0; padding-left: 1.3em; list-style: disc; }
+.tutor-prose ol { list-style: decimal; }
+.tutor-prose pre { font-family: var(--font-mono); font-size: 0.85rem; background: var(--muted); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.8em 1em; overflow-x: auto; margin: 0.6em 0; }
+.tutor-prose pre code.hljs { background: transparent; padding: 0; }
+.tutor-prose :not(pre) > code { font-family: var(--font-mono); font-size: 0.88em; background: var(--muted); padding: 0.1em 0.35em; border-radius: 4px; }
+.tutor-prose .katex-display { margin: 0.6em 0; overflow-x: auto; overflow-y: hidden; }

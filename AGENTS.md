@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Signed-in pages live under the pathless `src/routes/_app/` layout, which redirects to /login without a session; / redirects to /study. Why: single-user app, everything is private.
+- Tutor messages render through `src/components/tutor-markdown.tsx` (react-markdown + KaTeX + highlight.js). Why: one place for math/code rendering.
+- Study actions are placeholders in `src/lib/study-data.ts` until AI is wired. Why: user asked for stubs first.
