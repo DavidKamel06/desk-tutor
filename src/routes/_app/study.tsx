@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarClock } from "lucide-react";
+import { BookUp, CalendarClock } from "lucide-react";
 import { daysUntil } from "@/lib/courses";
 import { deskSettingsQuery } from "@/lib/desk-settings";
 import { runTutorTurn, sessionMessagesQuery } from "@/lib/study-session";
@@ -176,6 +176,15 @@ function Study() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[3fr_2fr] gap-5 p-5">
         <div className="flex min-h-0 flex-col gap-4">
+          {course && course.material_count === 0 && (
+            <Link
+              to="/courses/$courseId"
+              params={{ courseId: course.id }}
+              className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-paper px-4 py-2 text-sm hover:underline"
+            >
+              <BookUp className="size-4 text-primary" /> Ingen kursbok uppladdad – <span className="font-medium text-primary">Ladda upp</span>
+            </Link>
+          )}
           {days !== null && days >= 0 && days <= 21 && (
             <Link
               to="/mistakes"

@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { CalendarClock, FileText, RefreshCw } from "lucide-react";
+import { CalendarClock, FileText, RefreshCw, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageShell, EmptyNote, pageHead } from "@/components/page-shell";
 import { coursesQuery, daysUntil, type CourseStatus } from "@/lib/courses";
@@ -39,12 +40,8 @@ function Courses() {
           {list.map((c) => {
             const days = daysUntil(c.exam_date);
             return (
-              <Link
-                key={c.id}
-                to="/courses/$courseId"
-                params={{ courseId: c.id }}
-                className="rounded-xl border bg-paper p-5 transition-colors hover:border-primary"
-              >
+              <div key={c.id} className="flex flex-col rounded-xl border bg-paper p-5 transition-colors hover:border-primary">
+              <Link to="/courses/$courseId" params={{ courseId: c.id }} className="block">
                 <div className="text-sm text-muted-foreground">{c.code} · {c.term}</div>
                 <div className="mt-1 font-serif text-xl">{c.name}</div>
                 <div className="mt-4 space-y-1.5 text-sm text-ink-soft">
@@ -62,6 +59,12 @@ function Courses() {
                   </div>
                 </div>
               </Link>
+              <Button asChild className="mt-4 self-start">
+                <Link to="/courses/$courseId" params={{ courseId: c.id }}>
+                  <Upload className="size-4" /> Ladda upp kurslitteratur
+                </Link>
+              </Button>
+              </div>
             );
           })}
         </div>

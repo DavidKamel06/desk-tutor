@@ -2,7 +2,8 @@ import { mergeEditedFields } from "@/lib/course-edits";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FolderUp, Save, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ChevronRight, FolderUp, Save, Trash2, Upload } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
 import { NO_TEXT_MESSAGE, ORIGINAL_NOT_SAVED, deleteMaterial, isPdf, uploadMaterial } from "@/lib/material-upload";
 import { toast } from "sonner";
@@ -92,7 +93,14 @@ function CourseDetail() {
         New courses are imported by asking Claude: 'import my new courses'.
       </p>
 
-      <div className="mt-8 grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl border bg-paper p-6">
+      <Literature courseId={courseId} />
+
+      <Collapsible className="mt-10">
+        <CollapsibleTrigger className="group flex items-center gap-2 text-2xl font-semibold">
+          <ChevronRight className="size-5 transition-transform group-data-[state=open]:rotate-90" /> Kursinformation
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+      <div className="mt-4 grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl border bg-paper p-6">
         <div className="space-y-1.5">
           <Label>Status</Label>
           <Select value={draft.status} onValueChange={(v) => set("status", v)}>
@@ -135,8 +143,8 @@ function CourseDetail() {
           );
         })}
       </div>
-
-      <Literature courseId={courseId} />
+        </CollapsibleContent>
+      </Collapsible>
     </main>
   );
 }
@@ -150,6 +158,45 @@ function Literature({ courseId }: { courseId: string }) {
 
   useEffect(() => {
     folderRef.current?.setAttribute("webkitdirectory", "");
+  }, []);
+
+  const addRef = useRef<(files: File[]) => void>(() => {});
+  // Page-wide drop: the browser must never open a dropped PDF itself.
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const onEnter = (e: DragEvent) => {
+      e.preventDefault();
+      if (hasFiles(e)) {
+        depth++;
+        setOver(true);
+      }
+    };
+    const onOver = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      depth = 0;
+      setOver(false);
+      addRef.current(droppedFiles(e.dataTransfer));
+    };
+    document.addEventListener("dragenter", onEnter);
+    document.addEventListener("dragover", onOver);
+    document.addEventListener("dragleave", onLeave);
+    document.addEventListener("drop", onDrop);
+    return () => {
+      document.removeEventListener("dragenter", onEnter);
+      document.removeEventListener("dragover", onOver);
+      document.removeEventListener("dragleave", onLeave);
+      document.removeEventListener("drop", onDrop);
+    };
   }, []);
 
   const [progress, setProgress] = useState<{ name: string; fraction: number; label: string } | null>(null);
@@ -185,6 +232,10 @@ function Literature({ courseId }: { courseId: string }) {
     onError: (e) => toast.error(e instanceof Error && e.message === "no-pdf" ? "Only PDF files are accepted." : "Couldn't add files."),
   });
 
+  addRef.current = (files) => {
+    if (!add.isPending && files.length) add.mutate(files);
+  };
+
   const remove = useMutation({
     mutationFn: async (m: { id: string; file_path: string | null }) => deleteMaterial(m.id, m.file_path),
     onSuccess: () => {
@@ -203,31 +254,30 @@ function Literature({ courseId }: { courseId: string }) {
   });
 
   return (
-    <section className="mt-10">
-      <h2 className="text-2xl font-semibold">Course literature</h2>
+    <section className="mt-8">
+      <h2 className="text-2xl font-semibold">Kurslitteratur</h2>
       <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          if (!add.isPending) add.mutate(Array.from(e.dataTransfer.files));
-        }}
         className={cn(
           "paper-grain mt-4 flex flex-col items-center rounded-xl border-2 border-dashed bg-paper p-8 text-center",
           over && "border-primary bg-accent",
         )}
       >
+        {over && (
+          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-primary/15 backdrop-blur-sm">
+            <div className="rounded-2xl border-2 border-dashed border-primary bg-paper px-12 py-10 text-2xl font-semibold text-primary">
+              Släpp PDF:en här
+            </div>
+          </div>
+        )}
         <Upload className="mb-2 size-6 text-primary" />
-        <p className="font-medium">Drop PDFs here</p>
-        <p className="text-sm text-muted-foreground">Several files or a whole folder</p>
+        <p className="font-medium">Släpp PDF:er var som helst på sidan</p>
+        <p className="text-sm text-muted-foreground">Flera filer eller en hel mapp</p>
         <div className="mt-4 flex gap-2">
-          <Button variant="outline" size="sm" disabled={add.isPending} onClick={() => fileRef.current?.click()}>Choose files</Button>
-          <Button variant="outline" size="sm" disabled={add.isPending} onClick={() => folderRef.current?.click()}>
-            <FolderUp className="size-4" /> Choose folder
+          <Button size="lg" disabled={add.isPending} onClick={() => fileRef.current?.click()}>
+            <Upload className="size-4" /> Välj PDF
+          </Button>
+          <Button size="lg" disabled={add.isPending} onClick={() => folderRef.current?.click()}>
+            <FolderUp className="size-4" /> Välj mapp
           </Button>
         </div>
         {progress && (
@@ -275,4 +325,14 @@ function Literature({ courseId }: { courseId: string }) {
       )}
     </section>
   );
+}
+
+/** Files from a drop; falls back to dataTransfer.items when .files is empty. */
+function droppedFiles(dt: DataTransfer | null): File[] {
+  if (!dt) return [];
+  if (dt.files.length) return Array.from(dt.files);
+  return Array.from(dt.items)
+    .filter((i) => i.kind === "file")
+    .map((i) => i.getAsFile())
+    .filter((f): f is File => f !== null);
 }
