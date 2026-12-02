@@ -33,7 +33,8 @@ use the editor.
 - Signed-in pages live under the pathless `src/routes/_app/` layout, which redirects to /login without a session; / redirects to /study. Why: single-user app, everything is private.
 - Tutor messages render through `src/components/tutor-markdown.tsx` (react-markdown + KaTeX + highlight.js). Why: one place for math/code rendering.
 - Course data is read and written from the browser with the Supabase client under owner-only RLS; first sign-in calls the `seed_my_account()` RPC (idempotent). Why: single user, no server logic needed yet.
-- Material upload is a placeholder. Why: to be implemented later by the user (Claude Code).
+- Material upload runs in the browser (`src/lib/material-upload.ts`): original PDF to private `materials` bucket at `<uid>/<course>/<material>.pdf`, pdfjs-dist text per page → `material_chunks` (≤2000 chars), page_offset auto-detected. Pure rules in `src/lib/materials.ts`, tested in `src/test/materials.test.ts`. Why: no server PDF parsing on the worker runtime.
+- Tutor replies in the language of the student's latest message and looks up named exercise numbers in chunks first (`tutor.server.ts`). Why: user request; UI language is only the fallback.
 - Desk capture lives in `src/hooks/useDeskCapture.ts`; setup mode, camera id and per-mode normalized corners (raw-camera coords) are in `user_settings`. Perspective warp and auto-detect are placeholders for Claude Code.
 - Tutor AI runs in the `askTutor` server function (`src/lib/tutor.functions.ts` → `tutor.server.ts`), not a Supabase Edge Function: this stack uses TanStack server functions. Page read uses openai/gpt-5.4-mini, main answer openai/gpt-6-astra, both strict json_schema via streamResponse.
 - Every tutor turn goes through `runTutorTurn` in `src/lib/study-session.ts` (one session per course per day, saves both messages, logs mistakes, saves cards). Why: Study and Mistake log share the same side effects.

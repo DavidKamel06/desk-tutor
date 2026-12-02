@@ -2,7 +2,9 @@ import { mergeEditedFields } from "@/lib/course-edits";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FolderUp, Save, Upload } from "lucide-react";
+import { ArrowLeft, FolderUp, Save, Trash2, Upload } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
+import { NO_TEXT_MESSAGE, deleteMaterial, isPdf, uploadMaterial } from "@/lib/material-upload";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -150,23 +152,44 @@ function Literature({ courseId }: { courseId: string }) {
     folderRef.current?.setAttribute("webkitdirectory", "");
   }, []);
 
+  const [progress, setProgress] = useState<{ name: string; fraction: number; label: string } | null>(null);
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["materials", courseId] });
+    qc.invalidateQueries({ queryKey: ["courses"] });
+  };
+
   const add = useMutation({
-    // Placeholder: records the files; uploading and reading pages comes later.
     mutationFn: async (files: File[]) => {
-      const pdfs = files.filter((f) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf"));
+      const pdfs = files.filter(isPdf);
+      const skipped = files.length - pdfs.length;
       if (pdfs.length === 0) throw new Error("no-pdf");
-      const { error } = await supabase
-        .from("course_materials")
-        .insert(pdfs.map((f) => ({ course_id: courseId, title: f.name.replace(/\.pdf$/i, ""), status: "processing" })));
-      if (error) throw error;
-      return pdfs.length;
+      if (skipped) toast.info(`Skipped ${skipped} non-PDF file${skipped === 1 ? "" : "s"}.`);
+      let ok = 0;
+      for (const f of pdfs) {
+        try {
+          const r = await uploadMaterial(courseId, f, (fraction, label) => setProgress({ name: f.name, fraction, label }));
+          if (r.status === "no_text") toast.warning(`${f.name}: ${NO_TEXT_MESSAGE}`);
+          ok++;
+        } catch (e) {
+          console.error(e);
+          toast.error(`Couldn't add ${f.name}.`);
+        }
+        refresh();
+      }
+      return ok;
     },
-    onSuccess: (n) => {
-      toast.success(`Added ${n} PDF${n === 1 ? "" : "s"}`);
-      qc.invalidateQueries({ queryKey: ["materials", courseId] });
-      qc.invalidateQueries({ queryKey: ["courses"] });
-    },
+    onSuccess: (n) => n && toast.success(`Added ${n} PDF${n === 1 ? "" : "s"}`),
+    onSettled: () => setProgress(null),
     onError: (e) => toast.error(e instanceof Error && e.message === "no-pdf" ? "Only PDF files are accepted." : "Couldn't add files."),
+  });
+
+  const remove = useMutation({
+    mutationFn: async (m: { id: string; file_path: string | null }) => deleteMaterial(m.id, m.file_path),
+    onSuccess: () => {
+      toast.success("Removed");
+      refresh();
+    },
+    onError: () => toast.error("Couldn't remove it."),
   });
 
   const setKind = useMutation({
@@ -189,7 +212,7 @@ function Literature({ courseId }: { courseId: string }) {
         onDrop={(e) => {
           e.preventDefault();
           setOver(false);
-          add.mutate(Array.from(e.dataTransfer.files));
+          if (!add.isPending) add.mutate(Array.from(e.dataTransfer.files));
         }}
         className={cn(
           "paper-grain mt-4 flex flex-col items-center rounded-xl border-2 border-dashed bg-paper p-8 text-center",
@@ -200,19 +223,30 @@ function Literature({ courseId }: { courseId: string }) {
         <p className="font-medium">Drop PDFs here</p>
         <p className="text-sm text-muted-foreground">Several files or a whole folder</p>
         <div className="mt-4 flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>Choose files</Button>
-          <Button variant="outline" size="sm" onClick={() => folderRef.current?.click()}>
+          <Button variant="outline" size="sm" disabled={add.isPending} onClick={() => fileRef.current?.click()}>Choose files</Button>
+          <Button variant="outline" size="sm" disabled={add.isPending} onClick={() => folderRef.current?.click()}>
             <FolderUp className="size-4" /> Choose folder
           </Button>
         </div>
+        {progress && (
+          <div className="mt-5 w-full max-w-md text-left">
+            <p className="truncate text-sm">{progress.name}</p>
+            <Progress value={progress.fraction * 100} className="mt-1" aria-label="Upload progress" />
+            <p className="mt-1 text-xs text-muted-foreground">{progress.label}</p>
+          </div>
+        )}
         <input ref={fileRef} type="file" accept="application/pdf" multiple hidden onChange={(e) => add.mutate(Array.from(e.target.files ?? []))} />
         <input ref={folderRef} type="file" multiple hidden onChange={(e) => add.mutate(Array.from(e.target.files ?? []))} />
       </div>
       {materials.length > 0 && (
         <ul className="mt-4 divide-y rounded-xl border bg-paper">
           {materials.map((m) => (
-            <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-4 px-5 py-3">
-              <span className="truncate">{m.title}</span>
+            <li key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] items-center gap-4 px-5 py-3">
+              <div className="min-w-0">
+                <p className="truncate">{m.title}</p>
+                {m.status === "no_text" && <p className="text-xs text-destructive">{NO_TEXT_MESSAGE}</p>}
+                {m.page_offset !== 0 && <p className="text-xs text-muted-foreground">Printed page = PDF page − {m.page_offset}</p>}
+              </div>
               <Select value={m.kind} onValueChange={(kind) => setKind.mutate({ id: m.id, kind })}>
                 <SelectTrigger className="w-36" aria-label="Kind"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -223,6 +257,15 @@ function Literature({ courseId }: { courseId: string }) {
               </Select>
               <span className="w-20 text-sm text-muted-foreground">{m.page_count ?? "–"} pages</span>
               <span className="w-24 rounded-full bg-muted px-2 py-0.5 text-center text-xs text-muted-foreground">{m.status.replace("_", " ")}</span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete ${m.title}`}
+                disabled={remove.isPending}
+                onClick={() => confirm(`Delete "${m.title}"?`) && remove.mutate(m)}
+              >
+                <Trash2 className="size-4" />
+              </Button>
             </li>
           ))}
         </ul>
