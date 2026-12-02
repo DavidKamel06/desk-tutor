@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Camera, Hand, ImageUp, Laptop, ScanLine } from "lucide-react";
 import type { SetupMode } from "@/lib/study-data";
 import type { DeskCapture } from "@/hooks/useDeskCapture";
@@ -11,8 +11,26 @@ export const SETUPS: { id: SetupMode; title: string; desc: string; icon: typeof 
   { id: "hold", title: "Hold page up", desc: "No setup: hold the book or paper up to the camera.", icon: Hand },
 ];
 
-export function DeskPanel({ desk }: { desk: DeskCapture }) {
+export type FocusRegion = { x: number; y: number; w: number; h: number };
+
+export function DeskPanel({ desk, focus }: { desk: DeskCapture; focus?: FocusRegion | null }) {
   const photoInput = useRef<HTMLInputElement>(null);
+  const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+
+  // Map the normalized focus region onto the object-contain'd canvas.
+  useEffect(() => {
+    const c = desk.outputCanvasRef.current;
+    if (!focus || !c || !c.width || !c.height) {
+      setBox(null);
+      return;
+    }
+    const scale = Math.min(c.clientWidth / c.width, c.clientHeight / c.height);
+    const dw = c.width * scale;
+    const dh = c.height * scale;
+    const ox = c.offsetLeft + (c.clientWidth - dw) / 2;
+    const oy = c.offsetTop + (c.clientHeight - dh) / 2;
+    setBox({ left: ox + focus.x * dw, top: oy + focus.y * dh, width: focus.w * dw, height: focus.h * dh });
+  }, [focus, desk.outputCanvasRef]);
   const label = desk.stream ? "Live · desk view" : desk.photoUrl ? "Photo" : "Not connected";
 
   return (
@@ -30,6 +48,15 @@ export function DeskPanel({ desk }: { desk: DeskCapture }) {
           aria-label="Desk view"
           className={cn("h-full w-full object-contain", !desk.active && "hidden")}
         />
+        {box && desk.active && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute rounded-md border-[3px] border-primary shadow-[0_0_0_9999px_color-mix(in_oklab,var(--foreground)_25%,transparent)] animate-in fade-in zoom-in-95 duration-500"
+            style={box}
+          >
+            <div className="absolute inset-0 animate-pulse rounded-sm bg-primary/10" />
+          </div>
+        )}
         <video
           ref={desk.rawVideoRef}
           autoPlay

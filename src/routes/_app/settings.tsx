@@ -13,6 +13,9 @@ import { PageShell, pageHead } from "@/components/page-shell";
 import { SETUPS } from "@/components/study/desk-panel";
 import { deskSettingsQuery, saveDeskSettings } from "@/lib/desk-settings";
 import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import type { AnswerMode, Lang } from "@/lib/study-data";
 
 export const Route = createFileRoute("/_app/settings")({
   component: Settings,
@@ -51,6 +54,7 @@ function Settings() {
 
   return (
     <PageShell title="Settings" intro="What the tutor knows about you.">
+      <TutorPrefs />
       <DeskSetup />
       <section className="space-y-4 rounded-xl border bg-paper p-6">
         <h2 className="text-xl font-semibold">Student background</h2>
@@ -102,6 +106,59 @@ function DeskSetup() {
             <p className="mt-1 text-sm leading-snug text-muted-foreground">{desc}</p>
           </button>
         ))}
+      </div>
+    </section>
+  );
+}
+
+function TutorPrefs() {
+  const qc = useQueryClient();
+  const { data } = useQuery(deskSettingsQuery);
+  const save = useMutation({
+    mutationFn: saveDeskSettings,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["user_settings"] }),
+    onError: () => toast.error("Couldn't save. Try again."),
+  });
+  if (!data) return null;
+  return (
+    <section className="mb-6 space-y-5 rounded-xl border bg-paper p-6">
+      <h2 className="text-xl font-semibold">Tutor</h2>
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <Label>Default language</Label>
+          <Select value={data.default_language} onValueChange={(v) => save.mutate({ default_language: v as Lang })}>
+            <SelectTrigger aria-label="Default language"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="en">English</SelectItem>
+              <SelectItem value="sv">Svenska</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>Answer mode</Label>
+          <Select value={data.answer_mode} onValueChange={(v) => save.mutate({ answer_mode: v as AnswerMode })}>
+            <SelectTrigger aria-label="Answer mode"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="hints_only">Hints only</SelectItem>
+              <SelectItem value="solution_after_hints">Solution after hints</SelectItem>
+              <SelectItem value="full">Full solution</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="voice">Voice</Label>
+          <p className="text-sm text-muted-foreground">Read tutor answers aloud (coming soon).</p>
+        </div>
+        <Switch id="voice" checked={data.voice_on} onCheckedChange={(v) => save.mutate({ voice_on: v })} />
+      </div>
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="save-images">Save desk images</Label>
+          <p className="text-sm text-muted-foreground">When off, snapshots are sent to the tutor but never stored.</p>
+        </div>
+        <Switch id="save-images" checked={data.save_desk_images} onCheckedChange={(v) => save.mutate({ save_desk_images: v })} />
       </div>
     </section>
   );

@@ -36,3 +36,6 @@ use the editor.
 - Canvas import/refresh and material upload are placeholders. Why: to be implemented later by the user (Claude Code).
 - Desk capture lives in `src/hooks/useDeskCapture.ts`; setup mode, camera id and per-mode normalized corners (raw-camera coords) are in `user_settings`. Perspective warp and auto-detect are placeholders for Claude Code.
 - Tutor AI runs in the `askTutor` server function (`src/lib/tutor.functions.ts` → `tutor.server.ts`), not a Supabase Edge Function: this stack uses TanStack server functions. Page read uses openai/gpt-5.4-mini, main answer openai/gpt-6-astra, both strict json_schema via streamResponse.
+- Every tutor turn goes through `runTutorTurn` in `src/lib/study-session.ts` (one session per course per day, saves both messages, logs mistakes, saves cards). Why: Study and Mistake log share the same side effects.
+- Spaced repetition and hint-level rules live in `src/lib/srs.ts`, tested in `src/test/srs.test.ts`. Why: pure, testable rules.
+- Desk snapshots are never stored; `save_desk_images` is only persisted until storing is built. Why: privacy default.

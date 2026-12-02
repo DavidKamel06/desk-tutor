@@ -1,7 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import type { SetupMode } from "@/lib/study-data";
+import type { AnswerMode, Lang, SetupMode } from "@/lib/study-data";
 
 export type Point = { x: number; y: number };
 /** Normalized 0–1 corners in raw-camera coordinates: top-left, top-right, bottom-right, bottom-left. */
@@ -15,7 +15,15 @@ export const DEFAULT_CORNERS: Corners = [
   { x: 0.1, y: 0.9 },
 ];
 
-export type DeskSettings = { setup_mode: SetupMode; camera_device_id: string | null; corners: CornersByMode };
+export type DeskSettings = {
+  setup_mode: SetupMode;
+  camera_device_id: string | null;
+  corners: CornersByMode;
+  default_language: Lang;
+  answer_mode: AnswerMode;
+  voice_on: boolean;
+  save_desk_images: boolean;
+};
 
 export const deskSettingsQuery = queryOptions({
   queryKey: ["user_settings"],
@@ -26,6 +34,10 @@ export const deskSettingsQuery = queryOptions({
       setup_mode: (data?.setup_mode as SetupMode | undefined) ?? "tilted",
       camera_device_id: data?.camera_device_id ?? null,
       corners: (data?.corners as unknown as CornersByMode | undefined) ?? {},
+      default_language: (data?.default_language as Lang | undefined) ?? "en",
+      answer_mode: (data?.answer_mode as AnswerMode | undefined) ?? "hints_only",
+      voice_on: data?.voice_on ?? false,
+      save_desk_images: data?.save_desk_images ?? false,
     };
   },
 });
@@ -39,10 +51,18 @@ export async function saveDeskSettings(patch: Partial<DeskSettings>) {
     setup_mode?: string;
     camera_device_id?: string | null;
     corners?: NonNullable<Json>;
+    default_language?: string;
+    answer_mode?: string;
+    voice_on?: boolean;
+    save_desk_images?: boolean;
   } = { user_id: u.user.id, updated_at: new Date().toISOString() };
   if (patch.setup_mode) row.setup_mode = patch.setup_mode;
   if (patch.camera_device_id !== undefined) row.camera_device_id = patch.camera_device_id;
   if (patch.corners) row.corners = patch.corners as unknown as NonNullable<Json>;
+  if (patch.default_language) row.default_language = patch.default_language;
+  if (patch.answer_mode) row.answer_mode = patch.answer_mode;
+  if (patch.voice_on !== undefined) row.voice_on = patch.voice_on;
+  if (patch.save_desk_images !== undefined) row.save_desk_images = patch.save_desk_images;
   const { error } = await supabase.from("user_settings").upsert(row);
   if (error) throw error;
 }

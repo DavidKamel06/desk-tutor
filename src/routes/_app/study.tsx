@@ -1,5 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { CalendarClock } from "lucide-react";
+import { daysUntil } from "@/lib/courses";
+import { deskSettingsQuery } from "@/lib/desk-settings";
+import { runTutorTurn, sessionMessagesQuery } from "@/lib/study-session";
+import { nextHintLevel } from "@/lib/srs";
+import type { FocusRegion } from "@/components/study/desk-panel";
 import { Crop } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { askTutor } from "@/lib/tutor.functions";
@@ -23,6 +32,8 @@ import {
 } from "@/lib/study-data";
 
 export const Route = createFileRoute("/_app/study")({
+  validateSearch: (s: Record<string, unknown>): { course?: string } =>
+    typeof s["course"] === "string" ? { course: s["course"] } : {},
   component: Study,
   head: () => ({
     meta: [
@@ -37,21 +48,39 @@ export const Route = createFileRoute("/_app/study")({
 });
 
 function Study() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const qc = useQueryClient();
   const { data: courses = [] } = useQuery(coursesQuery);
+  const { data: settings } = useQuery(deskSettingsQuery);
   const active = courses.filter((c) => c.status === "active");
-  const [picked, setCourseId] = useState("");
+  const picked = search.course ?? "";
   const courseId = active.some((c) => c.id === picked) ? picked : (active[0]?.id ?? "");
-  const [voice, setVoice] = useState(false);
-  const [lang, setLang] = useState<Lang>("en");
-  const [mode, setMode] = useState<AnswerMode>("hints_only");
+  const setCourseId = (id: string) => navigate({ search: { course: id }, replace: true });
+  const [voiceLocal, setVoice] = useState<boolean | null>(null);
+  const [langLocal, setLang] = useState<Lang | null>(null);
+  const [modeLocal, setMode] = useState<AnswerMode | null>(null);
+  const voice = voiceLocal ?? settings?.voice_on ?? false;
+  const lang = langLocal ?? settings?.default_language ?? "en";
+  const mode = modeLocal ?? settings?.answer_mode ?? "hints_only";
   const [hint, setHint] = useState(1);
   const desk = useDeskCapture();
   const [calibrating, setCalibrating] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(WELCOME);
+  const [pending, setPending] = useState<ChatMessage[]>([]);
+  const [focus, setFocus] = useState<FocusRegion | null>(null);
   const course = active.find((c) => c.id === courseId);
+  const { data: saved = [] } = useQuery({ ...sessionMessagesQuery(courseId || null), enabled: Boolean(courseId) });
+  const messages = saved.length || pending.length ? [...saved, ...pending] : WELCOME;
+  const days = daysUntil(course?.exam_date ?? null);
+
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(() => setFocus(null), 6000);
+    return () => clearTimeout(t);
+  }, [focus]);
 
   const ask = useServerFn(askTutor);
-  const busy = messages.some((m) => m.pending);
+  const busy = pending.length > 0;
 
   async function tutorSay(kind: TutorInput["mode"], question?: string) {
     let image: string | null = null;
@@ -62,15 +91,13 @@ function Study() {
         image = null;
       }
     }
-    const history = messages
-      .filter((m) => !m.pending && !m.error && m.id !== "w1")
+    const history = saved
+      .filter((m) => !m.error)
       .slice(-6)
       .map((m) => ({ role: m.role, text: m.text.slice(0, 8000) }));
-    const pendingId = newId();
-    setMessages((m) => [
-      ...m,
+    setPending([
       ...(question ? [{ id: newId(), role: "me" as const, text: question }] : []),
-      { id: pendingId, role: "tutor", text: "", pending: true },
+      { id: newId(), role: "tutor", text: "", pending: true },
     ]);
     const input: TutorInput = {
       image,
@@ -82,25 +109,20 @@ function Study() {
       history,
       ...(question ? { question } : {}),
     };
-    let msg: ChatMessage;
     try {
-      const res = await ask({ data: input });
-      msg = res.ok
-        ? {
-            id: pendingId,
-            role: "tutor",
-            text:
-              res.reply.detail_markdown +
-              (res.reply.cards.length
-                ? "\n\n" + res.reply.cards.map((c, i) => `**${i + 1}. ${c.front}**\n\n${c.back}`).join("\n\n")
-                : ""),
-            sources: res.reply.sources,
-          }
-        : { id: pendingId, role: "tutor", text: res.error, error: true };
+      const out = await runTutorTurn(ask, input);
+      if (out.ok) {
+        setHint((h) => nextHintLevel(h, kind, out.reply.status));
+        if (out.reply.focus_region) setFocus(out.reply.focus_region);
+        if (out.cardsAdded) toast.success(`${out.cardsAdded} cards added`);
+        if (out.mistakeLogged) qc.invalidateQueries({ queryKey: ["mistakes"] });
+        if (out.cardsAdded) qc.invalidateQueries({ queryKey: ["review-cards"] });
+      }
     } catch {
-      msg = { id: pendingId, role: "tutor", text: "Couldn't reach the tutor. Check your connection and try again.", error: true };
+      toast.error("Couldn't save this conversation. Check your connection.");
     }
-    setMessages((m) => m.map((x) => (x.id === pendingId ? msg : x)));
+    await qc.invalidateQueries({ queryKey: ["session-messages"] });
+    setPending([]);
   }
 
   return (
@@ -122,7 +144,7 @@ function Study() {
           <span className="rounded-full bg-accent px-3 py-1 text-sm text-accent-foreground">{course.current_chapter}</span>
         )}
         <div className="ml-auto flex items-center gap-3">
-          <Button variant={voice ? "default" : "outline"} size="sm" onClick={() => setVoice(!voice)}>
+          <Button variant={voice ? "default" : "outline"} size="sm" onClick={() => setVoice(!voice)} title="Voice playback is coming soon">
             {voice ? <Mic className="size-4" /> : <MicOff className="size-4" />} Voice {voice ? "on" : "off"}
           </Button>
           <ToggleGroup type="single" value={lang} onValueChange={(v) => v && setLang(v as Lang)} variant="outline" size="sm">
@@ -154,7 +176,15 @@ function Study() {
 
       <div className="grid min-h-0 flex-1 grid-cols-[3fr_2fr] gap-5 p-5">
         <div className="flex min-h-0 flex-col gap-4">
-          <DeskPanel desk={desk} />
+          {days !== null && days >= 0 && days <= 21 && (
+            <Link
+              to="/mistakes"
+              className="flex items-center gap-2 rounded-lg border border-primary/30 bg-accent px-4 py-2 text-sm text-accent-foreground hover:underline"
+            >
+              <CalendarClock className="size-4" /> Exam in {days} {days === 1 ? "day" : "days"}: review your top mistake topics
+            </Link>
+          )}
+          <DeskPanel desk={desk} focus={focus} />
           <div className="flex flex-wrap gap-2">
             <Button size="lg" onClick={() => (desk.stream ? desk.stop() : desk.start())}>
               <Video className="size-4" /> {desk.stream ? "Disconnect desk" : "Connect desk"}

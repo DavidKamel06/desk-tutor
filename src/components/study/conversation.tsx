@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Loader2, SendHorizontal } from "lucide-react";
+import { Loader2, SendHorizontal } from "lucide-react";
 import type { ChatMessage } from "@/lib/study-data";
 import { TutorMarkdown } from "@/components/tutor-markdown";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ export function Conversation({ messages, onSend, busy }: { messages: ChatMessage
             >
               {m.pending ? (
                 <p className="flex items-center gap-2 text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" /> Looking at your page…
+                  <Loader2 className="size-4 animate-spin" /> Tutor is looking…
                 </p>
               ) : (
                 <TutorMarkdown text={m.text} />
@@ -41,8 +41,8 @@ export function Conversation({ messages, onSend, busy }: { messages: ChatMessage
               {m.sources && m.sources.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2 border-t pt-2">
                   {m.sources.map((src, i) => (
-                    <span key={i} className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-xs text-accent-foreground">
-                      <BookOpen className="size-3" /> {src.title}
+                    <span key={i} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs text-accent-foreground">
+                      📖 {src.title}
                       {src.page !== null ? ` p. ${src.page}` : ""}
                     </span>
                   ))}

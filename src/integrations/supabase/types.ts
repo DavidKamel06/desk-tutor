@@ -173,6 +173,7 @@ export type Database = {
           id: string
           role: string
           session_id: string
+          sources: NonNullable<Json>
           status: string
           topic: string | null
           user_id: string
@@ -184,6 +185,7 @@ export type Database = {
           id?: string
           role: string
           session_id: string
+          sources?: NonNullable<Json>
           status?: string
           topic?: string | null
           user_id?: string
@@ -194,6 +196,7 @@ export type Database = {
           id?: string
           role?: string
           session_id?: string
+          sources?: NonNullable<Json>
           status?: string
           topic?: string | null
           user_id?: string
@@ -297,6 +300,7 @@ export type Database = {
           course_id: string | null
           created_at: string
           id: string
+          session_date: string
           title: string
           user_id: string
         }
@@ -305,6 +309,7 @@ export type Database = {
           course_id?: string | null
           created_at?: string
           id?: string
+          session_date?: string
           title?: string
           user_id?: string
         }
@@ -312,6 +317,7 @@ export type Database = {
           course_id?: string | null
           created_at?: string
           id?: string
+          session_date?: string
           title?: string
           user_id?: string
         }
@@ -355,26 +361,38 @@ export type Database = {
       }
       user_settings: {
         Row: {
+          answer_mode: string
           camera_device_id: string | null
           corners: NonNullable<Json>
+          default_language: string
+          save_desk_images: boolean
           setup_mode: string
           updated_at: string
           user_id: string
+          voice_on: boolean
         }
         ComputedFields: never
         Insert: {
+          answer_mode?: string
           camera_device_id?: string | null
           corners?: NonNullable<Json>
+          default_language?: string
+          save_desk_images?: boolean
           setup_mode?: string
           updated_at?: string
           user_id?: string
+          voice_on?: boolean
         }
         Update: {
+          answer_mode?: string
           camera_device_id?: string | null
           corners?: NonNullable<Json>
+          default_language?: string
+          save_desk_images?: boolean
           setup_mode?: string
           updated_at?: string
           user_id?: string
+          voice_on?: boolean
         }
         Relationships: []
       }
