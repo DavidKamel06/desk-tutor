@@ -1,14 +1,3 @@
-export type Course = { id: string; code: string; name: string; active: boolean; chapter: string };
-
-// Placeholder courses until real ones are stored.
-export const COURSES: Course[] = [
-  { id: "linalg", code: "TMV166", name: "Linear Algebra", active: true, chapter: "Ch. 4 · Eigenvalues" },
-  { id: "discrete", code: "TMV211", name: "Discrete Mathematics", active: true, chapter: "Ch. 2 · Induction" },
-  { id: "oop", code: "TDA552", name: "Object-Oriented Programming", active: true, chapter: "Ch. 7 · Interfaces" },
-  { id: "digital", code: "EDA322", name: "Digital Design", active: true, chapter: "Ch. 3 · Karnaugh maps" },
-  { id: "calc", code: "TMV137", name: "Calculus", active: false, chapter: "Ch. 9 · Series" },
-];
-
 export type ChatMessage = { id: string; role: "tutor" | "me"; text: string };
 
 export const WELCOME: ChatMessage[] = [

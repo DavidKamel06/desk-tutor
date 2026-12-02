@@ -1,5 +1,6 @@
 import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, GraduationCap, Layers, LogOut, NotebookPen, Settings, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -19,6 +20,14 @@ const NAV = [
 function AppLayout() {
   const { session, loading } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (!session || seeded.current) return;
+    seeded.current = true;
+    // Fills in the profile and starter courses the first time only.
+    supabase.rpc("seed_my_account").then(() => qc.invalidateQueries());
+  }, [session, qc]);
   useEffect(() => {
     if (!loading && !session) navigate({ to: "/login" });
   }, [loading, session, navigate]);

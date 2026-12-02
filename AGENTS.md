@@ -32,4 +32,6 @@ use the editor.
 ## Project rules
 - Signed-in pages live under the pathless `src/routes/_app/` layout, which redirects to /login without a session; / redirects to /study. Why: single-user app, everything is private.
 - Tutor messages render through `src/components/tutor-markdown.tsx` (react-markdown + KaTeX + highlight.js). Why: one place for math/code rendering.
+- Course data is read and written from the browser with the Supabase client under owner-only RLS; first sign-in calls the `seed_my_account()` RPC (idempotent). Why: single user, no server logic needed yet.
+- Canvas import/refresh and material upload are placeholders. Why: to be implemented later by the user (Claude Code).
 - Study actions are placeholders in `src/lib/study-data.ts` until AI is wired. Why: user asked for stubs first.

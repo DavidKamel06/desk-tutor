@@ -12,11 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as AppCoursesRouteImport } from './routes/_app/courses'
 import { Route as AppMistakesRouteImport } from './routes/_app/mistakes'
 import { Route as AppReviewRouteImport } from './routes/_app/review'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStudyRouteImport } from './routes/_app/study'
+import { Route as AppCoursesIndexRouteImport } from './routes/_app/courses.index'
+import { Route as AppCoursesCourseIdRouteImport } from './routes/_app/courses.$courseId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -31,11 +32,6 @@ const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppCoursesRoute = AppCoursesRouteImport.update({
-  id: '/courses',
-  path: '/courses',
-  getParentRoute: () => AppRoute,
 } as any)
 const AppMistakesRoute = AppMistakesRouteImport.update({
   id: '/mistakes',
@@ -57,65 +53,81 @@ const AppStudyRoute = AppStudyRouteImport.update({
   path: '/study',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCoursesIndexRoute = AppCoursesIndexRouteImport.update({
+  id: '/courses/',
+  path: '/courses/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCoursesCourseIdRoute = AppCoursesCourseIdRouteImport.update({
+  id: '/courses/$courseId',
+  path: '/courses/$courseId',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/courses': typeof AppCoursesRoute
   '/mistakes': typeof AppMistakesRoute
   '/review': typeof AppReviewRoute
   '/settings': typeof AppSettingsRoute
   '/study': typeof AppStudyRoute
+  '/courses/$courseId': typeof AppCoursesCourseIdRoute
+  '/courses/': typeof AppCoursesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/courses': typeof AppCoursesRoute
   '/mistakes': typeof AppMistakesRoute
   '/review': typeof AppReviewRoute
   '/settings': typeof AppSettingsRoute
   '/study': typeof AppStudyRoute
+  '/courses/$courseId': typeof AppCoursesCourseIdRoute
+  '/courses': typeof AppCoursesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
-  '/_app/courses': typeof AppCoursesRoute
   '/_app/mistakes': typeof AppMistakesRoute
   '/_app/review': typeof AppReviewRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/study': typeof AppStudyRoute
+  '/_app/courses/$courseId': typeof AppCoursesCourseIdRoute
+  '/_app/courses/': typeof AppCoursesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/login'
-    | '/courses'
     | '/mistakes'
     | '/review'
     | '/settings'
     | '/study'
+    | '/courses/$courseId'
+    | '/courses/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
-    | '/courses'
     | '/mistakes'
     | '/review'
     | '/settings'
     | '/study'
+    | '/courses/$courseId'
+    | '/courses'
   id:
     | '__root__'
     | '/'
     | '/_app'
     | '/login'
-    | '/_app/courses'
     | '/_app/mistakes'
     | '/_app/review'
     | '/_app/settings'
     | '/_app/study'
+    | '/_app/courses/$courseId'
+    | '/_app/courses/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -147,13 +159,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/courses': {
-      id: '/_app/courses'
-      path: '/courses'
-      fullPath: '/courses'
-      preLoaderRoute: typeof AppCoursesRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/mistakes': {
       id: '/_app/mistakes'
       path: '/mistakes'
@@ -182,23 +187,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStudyRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/courses/': {
+      id: '/_app/courses/'
+      path: '/courses'
+      fullPath: '/courses/'
+      preLoaderRoute: typeof AppCoursesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/courses/$courseId': {
+      id: '/_app/courses/$courseId'
+      path: '/courses/$courseId'
+      fullPath: '/courses/$courseId'
+      preLoaderRoute: typeof AppCoursesCourseIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
-  AppCoursesRoute: typeof AppCoursesRoute
   AppMistakesRoute: typeof AppMistakesRoute
   AppReviewRoute: typeof AppReviewRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStudyRoute: typeof AppStudyRoute
+  AppCoursesCourseIdRoute: typeof AppCoursesCourseIdRoute
+  AppCoursesIndexRoute: typeof AppCoursesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppCoursesRoute: AppCoursesRoute,
   AppMistakesRoute: AppMistakesRoute,
   AppReviewRoute: AppReviewRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStudyRoute: AppStudyRoute,
+  AppCoursesCourseIdRoute: AppCoursesCourseIdRoute,
+  AppCoursesIndexRoute: AppCoursesIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

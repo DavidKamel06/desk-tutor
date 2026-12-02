@@ -14,13 +14,351 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      course_materials: {
+        Row: {
+          course_id: string
+          created_at: string
+          file_path: string | null
+          id: string
+          kind: string
+          page_count: number | null
+          status: string
+          title: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          course_id: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          kind?: string
+          page_count?: number | null
+          status?: string
+          title?: string
+          user_id?: string
+        }
+        Update: {
+          course_id?: string
+          created_at?: string
+          file_path?: string | null
+          id?: string
+          kind?: string
+          page_count?: number | null
+          status?: string
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_materials_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      courses: {
+        Row: {
+          canvas_course_id: number | null
+          code: string
+          created_at: string
+          current_chapter: string
+          description: string
+          exam_date: string | null
+          exam_info: string
+          id: string
+          language: string
+          last_synced_at: string | null
+          learning_outcomes: string
+          my_notes: string
+          name: string
+          status: string
+          syllabus_text: string
+          term: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          canvas_course_id?: number | null
+          code?: string
+          created_at?: string
+          current_chapter?: string
+          description?: string
+          exam_date?: string | null
+          exam_info?: string
+          id?: string
+          language?: string
+          last_synced_at?: string | null
+          learning_outcomes?: string
+          my_notes?: string
+          name?: string
+          status?: string
+          syllabus_text?: string
+          term?: string
+          user_id?: string
+        }
+        Update: {
+          canvas_course_id?: number | null
+          code?: string
+          created_at?: string
+          current_chapter?: string
+          description?: string
+          exam_date?: string | null
+          exam_info?: string
+          id?: string
+          language?: string
+          last_synced_at?: string | null
+          learning_outcomes?: string
+          my_notes?: string
+          name?: string
+          status?: string
+          syllabus_text?: string
+          term?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      material_chunks: {
+        Row: {
+          content: string
+          course_id: string
+          id: string
+          material_id: string
+          page_number: number | null
+          search: unknown
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content?: string
+          course_id: string
+          id?: string
+          material_id: string
+          page_number?: number | null
+          search?: never
+          user_id?: string
+        }
+        Update: {
+          content?: string
+          course_id?: string
+          id?: string
+          material_id?: string
+          page_number?: number | null
+          search?: never
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_chunks_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "material_chunks_material_id_fkey"
+            columns: ["material_id"]
+            isOneToOne: false
+            referencedRelation: "course_materials"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      messages: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          role: string
+          session_id: string
+          status: string
+          topic: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content?: string
+          created_at?: string
+          id?: string
+          role: string
+          session_id: string
+          status?: string
+          topic?: string | null
+          user_id?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
+          role?: string
+          session_id?: string
+          status?: string
+          topic?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "messages_session_id_fkey"
+            columns: ["session_id"]
+            isOneToOne: false
+            referencedRelation: "sessions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mistakes: {
+        Row: {
+          course_id: string | null
+          created_at: string
+          description: string
+          id: string
+          resolved: boolean
+          topic: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          course_id?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          resolved?: boolean
+          topic?: string
+          user_id?: string
+        }
+        Update: {
+          course_id?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          resolved?: boolean
+          topic?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mistakes_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      review_cards: {
+        Row: {
+          back: string
+          course_id: string | null
+          created_at: string
+          due_at: string
+          ease: number
+          front: string
+          id: string
+          interval_days: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          back?: string
+          course_id?: string | null
+          created_at?: string
+          due_at?: string
+          ease?: number
+          front?: string
+          id?: string
+          interval_days?: number
+          user_id?: string
+        }
+        Update: {
+          back?: string
+          course_id?: string | null
+          created_at?: string
+          due_at?: string
+          ease?: number
+          front?: string
+          id?: string
+          interval_days?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "review_cards_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sessions: {
+        Row: {
+          course_id: string | null
+          created_at: string
+          id: string
+          title: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          course_id?: string | null
+          created_at?: string
+          id?: string
+          title?: string
+          user_id?: string
+        }
+        Update: {
+          course_id?: string | null
+          created_at?: string
+          id?: string
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sessions_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      student_profiles: {
+        Row: {
+          background: string
+          preferred_language: string
+          program: string
+          university: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          background?: string
+          preferred_language?: string
+          program?: string
+          university?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          background?: string
+          preferred_language?: string
+          program?: string
+          university?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      seed_my_account: { Args: Record<PropertyKey, never>; Returns: undefined }
     }
     Enums: {
       [_ in never]: never

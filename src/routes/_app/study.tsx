@@ -7,8 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DeskPanel } from "@/components/study/desk-panel";
 import { Conversation } from "@/components/study/conversation";
+import { useQuery } from "@tanstack/react-query";
+import { coursesQuery } from "@/lib/courses";
 import {
-  COURSES,
   WELCOME,
   newId,
   placeholderReply,
@@ -32,10 +33,11 @@ export const Route = createFileRoute("/_app/study")({
   }),
 });
 
-const active = COURSES.filter((c) => c.active);
-
 function Study() {
-  const [courseId, setCourseId] = useState(active[0]?.id ?? "");
+  const { data: courses = [] } = useQuery(coursesQuery);
+  const active = courses.filter((c) => c.status === "active");
+  const [picked, setCourseId] = useState("");
+  const courseId = active.some((c) => c.id === picked) ? picked : (active[0]?.id ?? "");
   const [voice, setVoice] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
   const [mode, setMode] = useState<AnswerMode>("socratic");
@@ -79,8 +81,8 @@ function Study() {
             ))}
           </SelectContent>
         </Select>
-        {course && (
-          <span className="rounded-full bg-accent px-3 py-1 text-sm text-accent-foreground">{course.chapter}</span>
+        {course?.current_chapter && (
+          <span className="rounded-full bg-accent px-3 py-1 text-sm text-accent-foreground">{course.current_chapter}</span>
         )}
         <div className="ml-auto flex items-center gap-3">
           <Button variant={voice ? "default" : "outline"} size="sm" onClick={() => setVoice(!voice)}>
