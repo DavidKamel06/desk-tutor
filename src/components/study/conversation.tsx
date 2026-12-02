@@ -8,7 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 export function Conversation({ messages, onSend }: { messages: ChatMessage[]; onSend: (t: string) => void }) {
   const [text, setText] = useState("");
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ behavior: "smooth" }), [messages]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   const send = () => {
     const t = text.trim();
