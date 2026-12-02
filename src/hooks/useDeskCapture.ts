@@ -11,11 +11,16 @@ import {
 } from "@/lib/desk-settings";
 import { createDeskRenderer, type DeskRenderer } from "@/lib/desk-renderer";
 import { outputToSource, warpedSize, type Mat3 } from "@/lib/homography";
-import { detectPage } from "@/lib/page-detect";
+import { detectPage, detectWhitelinesPage } from "@/lib/page-detect";
+import { createCornerSmoother } from "@/lib/whitelines";
 
 /** Long side of the output canvas, and therefore of the snapshot sent to the tutor. */
 const MAX_OUTPUT_LONG_SIDE = 1600;
 const SNAPSHOT_QUALITY = 0.85;
+/** Whitelines live tracking: re-detect the corner codes this often. */
+const TRACK_EVERY_MS = 1500;
+
+export type TrackingStatus = "off" | "searching" | "found";
 
 function cameraError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
@@ -50,6 +55,10 @@ export function useDeskCapture() {
   const deviceId = local.camera_device_id !== undefined ? local.camera_device_id : (settings?.camera_device_id ?? null);
   const cornersByMode = local.corners ?? settings?.corners ?? {};
   const corners: Corners = normalizeCorners(cornersByMode[mode]) ?? DEFAULT_CORNERS;
+  const whitelines = local.whitelines ?? settings?.whitelines ?? true;
+  const removeBackground = local.remove_background ?? settings?.remove_background ?? true;
+  const [tracked, setTracked] = useState<Corners | null>(null);
+  const [tracking, setTracking] = useState<TrackingStatus>("off");
 
   const persist = useCallback(
     (patch: Partial<DeskSettings>) => {
@@ -62,6 +71,8 @@ export function useDeskCapture() {
   );
 
   const setMode = useCallback((m: SetupMode) => persist({ setup_mode: m }), [persist]);
+  const setWhitelines = useCallback((v: boolean) => persist({ whitelines: v }), [persist]);
+  const setRemoveBackground = useCallback((v: boolean) => persist({ remove_background: v }), [persist]);
   const setCorners = useCallback(
     (c: Corners) => persist({ corners: { ...cornersByMode, [mode]: c } }),
     [persist, cornersByMode, mode],
@@ -163,15 +174,63 @@ export function useDeskCapture() {
     return { src: img, w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0 };
   }, [stream]);
 
-  // Output pixel -> raw-camera position. null = no warp ("hold" mode, or corners on one line).
+  // Whitelines live tracking: re-detect the corner codes in the background while
+  // the camera runs; the warp only changes when all 4 codes were found.
+  const smoother = useMemo(() => createCornerSmoother({ minJump: 0.01, window: 3 }), []);
+  useEffect(() => {
+    smoother.reset();
+    setTracked(null);
+    if (!whitelines || (!stream && !photoUrl)) {
+      setTracking("off");
+      return;
+    }
+    setTracking("searching");
+    let busy = false;
+    let alive = true;
+    const tick = async () => {
+      if (busy) return;
+      const { src, w, h } = currentSource();
+      if (!src || !w || !h) return;
+      busy = true;
+      try {
+        const r = await detectWhitelinesPage(src, w, h, { fallback: false });
+        if (!alive) return;
+        const c = normalizeCorners(r.corners);
+        if (c) {
+          setTracked(smoother.push(c));
+          setTracking("found");
+        } else if (!smoother.current()) {
+          setTracking("searching");
+        }
+      } catch (e) {
+        console.error("Whitelines tracking failed", e);
+      } finally {
+        busy = false;
+      }
+    };
+    // A camera is re-checked every 1.5 s; a photo once it has loaded.
+    const id = setInterval(() => {
+      if (stream || !smoother.current()) tick();
+    }, TRACK_EVERY_MS);
+    tick();
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [whitelines, stream, photoUrl, smoother, currentSource]);
+
+  const effectiveCorners = whitelines && tracked ? tracked : corners;
+  const clean = whitelines && removeBackground;
+
+  // Output pixel -> raw-camera position. null = no warp ("hold" mode without tracked codes, or corners on one line).
   const warp = useMemo((): Mat3 | null => {
-    if (mode === "hold") return null;
+    if (mode === "hold" && !(whitelines && tracked)) return null;
     try {
-      return outputToSource(corners, mode === "mirror");
+      return outputToSource(effectiveCorners, mode === "mirror");
     } catch {
       return null;
     }
-  }, [mode, corners]);
+  }, [mode, effectiveCorners, whitelines, tracked]);
 
   // Draw loop: source -> WebGL warp -> output canvas.
   const rendererRef = useRef<DeskRenderer | null>(null);
@@ -205,7 +264,7 @@ export function useDeskCapture() {
               return { width: Math.round(w * s), height: Math.round(h * s) };
             })();
         try {
-          r.render(src, warp, size.width, size.height);
+          r.render(src, warp, size.width, size.height, clean);
         } catch (e) {
           console.error("desk render failed", e);
         }
@@ -215,7 +274,7 @@ export function useDeskCapture() {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [stream, photoUrl, warp, currentSource]);
+  }, [stream, photoUrl, warp, currentSource, clean]);
 
   useEffect(
     () => () => {
@@ -236,8 +295,9 @@ export function useDeskCapture() {
   const detectCorners = useCallback(async (): Promise<Corners | null> => {
     const { src, w, h } = currentSource();
     if (!src || !w || !h) throw new Error("Connect the desk camera first.");
-    return detectPage(src, w, h);
-  }, [currentSource]);
+    if (!whitelines) return detectPage(src, w, h);
+    return (await detectWhitelinesPage(src, w, h)).corners;
+  }, [currentSource, whitelines]);
 
   return {
     rawVideoRef,
@@ -250,6 +310,11 @@ export function useDeskCapture() {
     setCorners,
     snapshot,
     detectCorners,
+    whitelines,
+    setWhitelines,
+    removeBackground,
+    setRemoveBackground,
+    tracking,
     // extras for the UI
     stream,
     photoUrl,

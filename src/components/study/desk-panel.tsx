@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Camera, Hand, ImageUp, Laptop, ScanLine } from "lucide-react";
+import { AlertCircle, Camera, Check, Loader2, Hand, ImageUp, Laptop, ScanLine } from "lucide-react";
 import type { SetupMode } from "@/lib/study-data";
 import type { DeskCapture } from "@/hooks/useDeskCapture";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,21 @@ export function DeskPanel({ desk, focus }: { desk: DeskCapture; focus?: FocusReg
           aria-label="Desk view"
           className={cn("h-full w-full object-contain", !desk.active && "hidden")}
         />
+        {desk.active && desk.tracking !== "off" && (
+          <span
+            role="status"
+            className={cn(
+              "absolute left-3 top-3 flex items-center gap-1.5 rounded-full border bg-paper/95 px-3 py-1 text-sm shadow-sm",
+              desk.tracking === "found" ? "border-primary/40 text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {desk.tracking === "found" ? (
+              <>Whitelines-sida hittad <Check className="size-4 text-primary" /></>
+            ) : (
+              <><Loader2 className="size-4 animate-spin" /> Letar efter hörnkoderna…</>
+            )}
+          </span>
+        )}
         {box && desk.active && (
           <div
             aria-hidden

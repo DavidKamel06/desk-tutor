@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DeskPanel } from "@/components/study/desk-panel";
+import { Switch } from "@/components/ui/switch";
 import { Conversation } from "@/components/study/conversation";
 import { useQuery } from "@tanstack/react-query";
 import { coursesQuery } from "@/lib/courses";
@@ -231,6 +232,16 @@ function Study() {
                   ))}
                 </SelectContent>
               </Select>
+            )}
+            <label className="flex h-10 items-center gap-2 rounded-md border bg-paper px-3 text-sm">
+              <Switch checked={desk.whitelines} onCheckedChange={desk.setWhitelines} aria-label="Whitelines" />
+              Whitelines
+            </label>
+            {desk.whitelines && (
+              <label className="flex h-10 items-center gap-2 rounded-md border bg-paper px-3 text-sm">
+                <Switch checked={desk.removeBackground} onCheckedChange={desk.setRemoveBackground} aria-label="Ta bort bakgrund" />
+                Ta bort bakgrund
+              </label>
             )}
             <Button size="lg" variant="outline" onClick={() => setCalibrating(true)} disabled={!desk.active}>
               <Crop className="size-4" /> Calibrate desk

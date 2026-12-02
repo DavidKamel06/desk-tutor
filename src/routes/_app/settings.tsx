@@ -107,6 +107,25 @@ function DeskSetup() {
           </button>
         ))}
       </div>
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="whitelines">Whitelines paper</Label>
+          <p className="text-sm text-muted-foreground">Finds the page by its four corner codes and follows it live, no calibration needed.</p>
+        </div>
+        <Switch id="whitelines" checked={data?.whitelines ?? true} onCheckedChange={(v) => save.mutate({ whitelines: v })} />
+      </div>
+      <div className="flex items-center justify-between">
+        <div>
+          <Label htmlFor="remove-bg">Ta bort bakgrund</Label>
+          <p className="text-sm text-muted-foreground">Turns the grey Whitelines paper and its lines white so only your ink remains.</p>
+        </div>
+        <Switch
+          id="remove-bg"
+          disabled={!(data?.whitelines ?? true)}
+          checked={data?.remove_background ?? true}
+          onCheckedChange={(v) => save.mutate({ remove_background: v })}
+        />
+      </div>
     </section>
   );
 }

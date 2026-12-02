@@ -374,11 +374,13 @@ export type Database = {
           camera_device_id: string | null
           corners: NonNullable<Json>
           default_language: string
+          remove_background: boolean
           save_desk_images: boolean
           setup_mode: string
           updated_at: string
           user_id: string
           voice_on: boolean
+          whitelines: boolean
         }
         ComputedFields: never
         Insert: {
@@ -386,22 +388,26 @@ export type Database = {
           camera_device_id?: string | null
           corners?: NonNullable<Json>
           default_language?: string
+          remove_background?: boolean
           save_desk_images?: boolean
           setup_mode?: string
           updated_at?: string
           user_id?: string
           voice_on?: boolean
+          whitelines?: boolean
         }
         Update: {
           answer_mode?: string
           camera_device_id?: string | null
           corners?: NonNullable<Json>
           default_language?: string
+          remove_background?: boolean
           save_desk_images?: boolean
           setup_mode?: string
           updated_at?: string
           user_id?: string
           voice_on?: boolean
+          whitelines?: boolean
         }
         Relationships: []
       }

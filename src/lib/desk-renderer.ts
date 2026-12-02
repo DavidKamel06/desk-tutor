@@ -19,14 +19,47 @@ precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_tex;
 uniform mat3 u_h;
+uniform float u_clean; // 1.0 = Whitelines background removal
+uniform vec2 u_px;     // one output pixel in 0–1 units
+
+vec2 toSrc(vec2 uv) {
+  vec3 p = u_h * vec3(uv, 1.0);
+  return p.xy / p.z;
+}
+vec3 sampleAt(vec2 uv) {
+  vec2 s = clamp(toSrc(uv), 0.0, 1.0);
+  return texture2D(u_tex, s).rgb;
+}
+
 void main() {
   vec3 p = u_h * vec3(v_uv, 1.0);
   vec2 src = p.xy / p.z;
   if (p.z <= 0.0 || src.x < 0.0 || src.x > 1.0 || src.y < 0.0 || src.y > 1.0) {
     gl_FragColor = vec4(1.0); // outside the camera image: blank paper
-  } else {
-    gl_FragColor = texture2D(u_tex, src);
+    return;
   }
+  vec3 c = texture2D(u_tex, src).rgb;
+  if (u_clean < 0.5) {
+    gl_FragColor = vec4(c, 1.0);
+    return;
+  }
+  // Local paper brightness: the brightest of a ring of samples around the pixel
+  // (ink strokes are thinner than the ring, so it lands on paper or a white line).
+  // Dividing by it flattens uneven light and makes grey paper and white lines ~1.0.
+  vec3 bg = c;
+  for (int r = 1; r <= 2; r++) {
+    float rad = float(r) * 9.0;
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.785398 + float(r) * 0.39;
+      bg = max(bg, sampleAt(v_uv + vec2(cos(a), sin(a)) * rad * u_px));
+    }
+  }
+  vec3 ratio = clamp(c / max(bg, vec3(0.04)), 0.0, 1.0);
+  float lum = dot(ratio, vec3(0.299, 0.587, 0.114));
+  // Soft threshold: paper (ratio near 1) -> white, ink keeps its hue with more contrast.
+  float paper = smoothstep(0.72, 0.9, lum);
+  vec3 ink = pow(ratio, vec3(2.2));
+  gl_FragColor = vec4(mix(ink, vec3(1.0), paper), 1.0);
 }`;
 
 function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
@@ -45,7 +78,7 @@ function compile(gl: WebGLRenderingContext, type: number, source: string): WebGL
 export type DeskRenderer = {
   canvas: HTMLCanvasElement;
   /** Draw `source` warped by `h` (output 0–1 -> source 0–1) into a width x height canvas. */
-  render(source: TexImageSource, h: Mat3 | null, width: number, height: number): void;
+  render(source: TexImageSource, h: Mat3 | null, width: number, height: number, clean?: boolean): void;
   dispose(): void;
   /** True after the browser dropped the WebGL context; create a new renderer then. */
   lost(): boolean;
@@ -91,6 +124,8 @@ export function createDeskRenderer(canvas: HTMLCanvasElement): DeskRenderer | nu
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   const uH = gl.getUniformLocation(program, "u_h");
+  const uClean = gl.getUniformLocation(program, "u_clean");
+  const uPx = gl.getUniformLocation(program, "u_px");
 
   let lost = false;
   const onLost = (e: Event) => {
@@ -102,7 +137,7 @@ export function createDeskRenderer(canvas: HTMLCanvasElement): DeskRenderer | nu
   return {
     canvas,
     lost: () => lost || gl.isContextLost(),
-    render(source, h, width, height) {
+    render(source, h, width, height, clean = false) {
       if (lost || gl.isContextLost()) return;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -110,6 +145,8 @@ export function createDeskRenderer(canvas: HTMLCanvasElement): DeskRenderer | nu
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
       gl.uniformMatrix3fv(uH, false, toColumnMajor(h ?? IDENTITY));
+      gl.uniform1f(uClean, clean ? 1 : 0);
+      gl.uniform2f(uPx, 1 / width, 1 / height);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     },
     dispose() {
