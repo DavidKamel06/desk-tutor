@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { Crop } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { askTutor } from "@/lib/tutor.functions";
+import type { TutorInput } from "@/lib/tutor-types";
 import { useDeskCapture } from "@/hooks/useDeskCapture";
 import { CalibrateDialog } from "@/components/study/calibrate-dialog";
 import { CheckCheck, Lightbulb, Layers, MessageCircleQuestion, Mic, MicOff, Video } from "lucide-react";
@@ -14,7 +17,6 @@ import { coursesQuery } from "@/lib/courses";
 import {
   WELCOME,
   newId,
-  placeholderReply,
   type AnswerMode,
   type ChatMessage,
   type Lang,
@@ -41,15 +43,65 @@ function Study() {
   const courseId = active.some((c) => c.id === picked) ? picked : (active[0]?.id ?? "");
   const [voice, setVoice] = useState(false);
   const [lang, setLang] = useState<Lang>("en");
-  const [mode, setMode] = useState<AnswerMode>("socratic");
+  const [mode, setMode] = useState<AnswerMode>("hints_only");
   const [hint, setHint] = useState(1);
   const desk = useDeskCapture();
   const [calibrating, setCalibrating] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(WELCOME);
   const course = active.find((c) => c.id === courseId);
 
-  const tutorSay = (action: string) =>
-    setMessages((m) => [...m, { id: newId(), role: "tutor", text: placeholderReply(action, lang, hint) }]);
+  const ask = useServerFn(askTutor);
+  const busy = messages.some((m) => m.pending);
+
+  async function tutorSay(kind: TutorInput["mode"], question?: string) {
+    let image: string | null = null;
+    if (desk.active) {
+      try {
+        image = await desk.snapshot();
+      } catch {
+        image = null;
+      }
+    }
+    const history = messages
+      .filter((m) => !m.pending && !m.error && m.id !== "w1")
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: m.text.slice(0, 8000) }));
+    const pendingId = newId();
+    setMessages((m) => [
+      ...m,
+      ...(question ? [{ id: newId(), role: "me" as const, text: question }] : []),
+      { id: pendingId, role: "tutor", text: "", pending: true },
+    ]);
+    const input: TutorInput = {
+      image,
+      mode: kind,
+      hintLevel: hint,
+      answerMode: mode,
+      language: lang,
+      courseId: courseId || null,
+      history,
+      ...(question ? { question } : {}),
+    };
+    let msg: ChatMessage;
+    try {
+      const res = await ask({ data: input });
+      msg = res.ok
+        ? {
+            id: pendingId,
+            role: "tutor",
+            text:
+              res.reply.detail_markdown +
+              (res.reply.cards.length
+                ? "\n\n" + res.reply.cards.map((c, i) => `**${i + 1}. ${c.front}**\n\n${c.back}`).join("\n\n")
+                : ""),
+            sources: res.reply.sources,
+          }
+        : { id: pendingId, role: "tutor", text: res.error, error: true };
+    } catch {
+      msg = { id: pendingId, role: "tutor", text: "Couldn't reach the tutor. Check your connection and try again.", error: true };
+    }
+    setMessages((m) => m.map((x) => (x.id === pendingId ? msg : x)));
+  }
 
   return (
     <div className="flex h-screen flex-col">
@@ -82,9 +134,9 @@ function Study() {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="socratic">Guide me</SelectItem>
-              <SelectItem value="steps">Step by step</SelectItem>
-              <SelectItem value="solution">Full solution</SelectItem>
+              <SelectItem value="hints_only">Hints only</SelectItem>
+              <SelectItem value="solution_after_hints">Solution after hints</SelectItem>
+              <SelectItem value="full">Full solution</SelectItem>
             </SelectContent>
           </Select>
           <div className="flex items-center gap-1.5">
@@ -124,16 +176,16 @@ function Study() {
             <Button size="lg" variant="outline" onClick={() => setCalibrating(true)} disabled={!desk.active}>
               <Crop className="size-4" /> Calibrate desk
             </Button>
-            <Button size="lg" variant="outline" onClick={() => tutorSay("check")}>
+            <Button size="lg" variant="outline" disabled={busy} onClick={() => tutorSay("check")}>
               <CheckCheck className="size-4" /> Check my work
             </Button>
-            <Button size="lg" variant="outline" onClick={() => tutorSay("hint")}>
+            <Button size="lg" variant="outline" disabled={busy} onClick={() => tutorSay("hint")}>
               <Lightbulb className="size-4" /> Next hint
             </Button>
-            <Button size="lg" variant="outline" onClick={() => tutorSay("explain")}>
+            <Button size="lg" variant="outline" disabled={busy} onClick={() => tutorSay("explain")}>
               <MessageCircleQuestion className="size-4" /> Explain this
             </Button>
-            <Button size="lg" variant="outline" onClick={() => tutorSay("cards")}>
+            <Button size="lg" variant="outline" disabled={busy} onClick={() => tutorSay("cards")}>
               <Layers className="size-4" /> Make review cards
             </Button>
           </div>
@@ -141,10 +193,8 @@ function Study() {
         <CalibrateDialog desk={desk} open={calibrating} onOpenChange={setCalibrating} />
         <Conversation
           messages={messages}
-          onSend={(t) => {
-            setMessages((m) => [...m, { id: newId(), role: "me", text: t }]);
-            setTimeout(() => tutorSay("ask"), 400);
-          }}
+          busy={busy}
+          onSend={(t) => tutorSay("ask", t)}
         />
       </div>
     </div>

@@ -35,4 +35,4 @@ use the editor.
 - Course data is read and written from the browser with the Supabase client under owner-only RLS; first sign-in calls the `seed_my_account()` RPC (idempotent). Why: single user, no server logic needed yet.
 - Canvas import/refresh and material upload are placeholders. Why: to be implemented later by the user (Claude Code).
 - Desk capture lives in `src/hooks/useDeskCapture.ts`; setup mode, camera id and per-mode normalized corners (raw-camera coords) are in `user_settings`. Perspective warp and auto-detect are placeholders for Claude Code.
-- Study actions are placeholders in `src/lib/study-data.ts` until AI is wired. Why: user asked for stubs first.
+- Tutor AI runs in the `askTutor` server function (`src/lib/tutor.functions.ts` → `tutor.server.ts`), not a Supabase Edge Function: this stack uses TanStack server functions. Page read uses openai/gpt-5.4-mini, main answer openai/gpt-6-astra, both strict json_schema via streamResponse.
