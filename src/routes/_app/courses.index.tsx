@@ -1,9 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { CalendarClock, Download, FileText, RefreshCw } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { CalendarClock, FileText, RefreshCw } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageShell, EmptyNote, pageHead } from "@/components/page-shell";
 import { coursesQuery, daysUntil, type CourseStatus } from "@/lib/courses";
@@ -20,7 +18,7 @@ function Courses() {
 
   return (
     <PageShell title="Courses" intro="Active courses show up in the Study page's course selector.">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as CourseStatus)}>
           <TabsList>
             <TabsTrigger value="active">Active</TabsTrigger>
@@ -28,9 +26,9 @@ function Courses() {
             <TabsTrigger value="archived">Archived</TabsTrigger>
           </TabsList>
         </Tabs>
-        <Button variant="outline" onClick={() => toast("Import from Canvas is coming soon.")}>
-          <Download className="size-4" /> Import from Canvas
-        </Button>
+        <p className="text-sm text-muted-foreground">
+          New courses are imported by asking Claude: 'import my new courses'.
+        </p>
       </div>
       {isLoading ? (
         <p className="text-muted-foreground">Loading…</p>

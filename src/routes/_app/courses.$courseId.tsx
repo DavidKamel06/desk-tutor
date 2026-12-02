@@ -2,7 +2,7 @@ import { mergeEditedFields } from "@/lib/course-edits";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, FolderUp, RefreshCw, Save, Upload } from "lucide-react";
+import { ArrowLeft, FolderUp, Save, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -46,7 +46,7 @@ function CourseDetail() {
   const save = useMutation({
     mutationFn: async (d: CourseRow) => {
       const { id: _id, user_id: _u, created_at: _c, ...rest } = d;
-      // Remember hand-edited fields so a Canvas refresh never overwrites them.
+      // Remember hand-edited fields so future imports never overwrite them.
       const manually_edited_fields = course
         ? mergeEditedFields(course, d, course.manually_edited_fields ?? [])
         : (d.manually_edited_fields ?? []);
@@ -80,14 +80,15 @@ function CourseDetail() {
           <h1 className="text-3xl font-semibold">{draft.name || "Untitled course"}</h1>
         </div>
         <div className="flex shrink-0 gap-2">
-          <Button variant="outline" onClick={() => toast("Refresh from Canvas is coming soon.")}>
-            <RefreshCw className="size-4" /> Refresh from Canvas
-          </Button>
           <Button onClick={() => save.mutate(draft)} disabled={!dirty || save.isPending}>
             <Save className="size-4" /> Save
           </Button>
         </div>
       </div>
+
+      <p className="mt-3 text-sm text-muted-foreground">
+        New courses are imported by asking Claude: 'import my new courses'.
+      </p>
 
       <div className="mt-8 grid grid-cols-2 gap-x-5 gap-y-4 rounded-xl border bg-paper p-6">
         <div className="space-y-1.5">
