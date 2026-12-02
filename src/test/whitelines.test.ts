@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  createCornerSmoother,
   dropClustered,
+  isSteady,
   normalizeTo,
   polygonArea,
   selectPageFromMarkers,
@@ -90,23 +90,15 @@ const sq = (o: number): Corners => [
   { x: 0.1 + o, y: 0.9 },
 ];
 
-describe("corner smoothing", () => {
-  it("ignores jumps under 1%", () => {
-    const s = createCornerSmoother();
-    s.push(sq(0));
-    expect(s.push(sq(0.005))).toEqual(sq(0));
-  });
-  it("averages the last 3 results", () => {
-    const s = createCornerSmoother();
-    s.push(sq(0));
-    s.push(sq(0.02));
-    expect(s.push(sq(0.04))[0].x).toBeCloseTo(0.12);
-    expect(s.push(sq(0.06))[0].x).toBeCloseTo(0.14);
-  });
-  it("follows a big move at once", () => {
-    const s = createCornerSmoother();
-    s.push(sq(0));
-    expect(s.push(sq(0.2))[0].x).toBeCloseTo(0.3);
+describe("isSteady (page held still before capture)", () => {
+  it("is false for the first detection", () => expect(isSteady(null, sq(0))).toBe(false));
+  it("is true when no corner moved more than 0.8%", () =>
+    expect(isSteady(sq(0), sq(0.005))).toBe(true));
+  it("is false while the page is moving", () => expect(isSteady(sq(0), sq(0.03))).toBe(false));
+  it("checks every corner, not the average", () => {
+    const moved = sq(0);
+    moved[2] = { x: 0.95, y: 0.9 };
+    expect(isSteady(sq(0), moved)).toBe(false);
   });
 });
 

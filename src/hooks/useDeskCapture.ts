@@ -12,16 +12,21 @@ import {
 import { createDeskRenderer, type DeskRenderer } from "@/lib/desk-renderer";
 import { outputToSource, warpedSize, type Mat3 } from "@/lib/homography";
 import { detectPage, detectWhitelinesPage } from "@/lib/page-detect";
-import { createCornerSmoother } from "@/lib/whitelines";
+import { isSteady } from "@/lib/whitelines";
 import { useBoolPref } from "@/lib/local-prefs";
 
 /** Long side of the output canvas, and therefore of the snapshot sent to the tutor. */
 const MAX_OUTPUT_LONG_SIDE = 1600;
 const SNAPSHOT_QUALITY = 0.85;
-/** Whitelines live tracking: re-detect the corner codes this often. */
-const TRACK_EVERY_MS = 1500;
+/** Whitelines: look for the corner codes this often until a page is captured. */
+const SEARCH_EVERY_MS = 500;
 
-export type TrackingStatus = "off" | "searching" | "found";
+/**
+ * Whitelines capture: "searching" for the 4 codes, "steadying" (found, waiting
+ * for the page to be held still), "captured" (a still of the page is shown and
+ * used for the tutor until "Ta ny bild").
+ */
+export type TrackingStatus = "off" | "searching" | "steadying" | "captured";
 
 function cameraError(e: unknown): string {
   const name = e instanceof DOMException ? e.name : "";
@@ -59,8 +64,10 @@ export function useDeskCapture() {
   // Device prefs in localStorage, shared with the Settings page.
   const [whitelines, setWhitelines] = useBoolPref("whitelines");
   const [removeBackground, setRemoveBackground] = useBoolPref("removeBackground");
-  const [tracked, setTracked] = useState<Corners | null>(null);
   const [tracking, setTracking] = useState<TrackingStatus>("off");
+  /** Whitelines: the captured, straightened (and cleaned) page. */
+  const [still, setStill] = useState<HTMLCanvasElement | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const persist = useCallback(
     (patch: Partial<DeskSettings>) => {
@@ -174,12 +181,36 @@ export function useDeskCapture() {
     return { src: img, w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0 };
   }, [stream]);
 
-  // Whitelines live tracking: re-detect the corner codes in the background while
-  // the camera runs; the warp only changes when all 4 codes were found.
-  const smoother = useMemo(() => createCornerSmoother({ minJump: 0.01, window: 3 }), []);
+  const clean = whitelines && removeBackground;
+
+  // Whitelines capture: instead of following the page live, look for the 4
+  // corner codes, wait until the page is held still (two detections in a row
+  // that agree), then warp THAT frame once into a still and use it.
+  const captureRef = useRef<DeskRenderer | null>(null);
+  const frameRef = useRef<HTMLCanvasElement | null>(null);
+  const captureStill = useCallback(
+    (frame: CanvasImageSource, w: number, h: number, c: Corners): HTMLCanvasElement | null => {
+      let r = captureRef.current;
+      if (!r || r.lost()) {
+        r?.dispose();
+        r = createDeskRenderer(document.createElement("canvas"));
+        captureRef.current = r;
+      }
+      if (!r) return null;
+      const size = warpedSize(w, h, { maxLong: MAX_OUTPUT_LONG_SIDE });
+      r.render(frame as TexImageSource, outputToSource(c, mode === "mirror"), size.width, size.height, clean);
+      // Copy out of the WebGL canvas: the capture renderer is reused next time.
+      const out = document.createElement("canvas");
+      out.width = size.width;
+      out.height = size.height;
+      out.getContext("2d")?.drawImage(r.canvas, 0, 0);
+      return out;
+    },
+    [mode, clean],
+  );
+
   useEffect(() => {
-    smoother.reset();
-    setTracked(null);
+    setStill(null);
     if (!whitelines || (!stream && !photoUrl)) {
       setTracking("off");
       return;
@@ -187,52 +218,69 @@ export function useDeskCapture() {
     setTracking("searching");
     let busy = false;
     let alive = true;
+    let prev: Corners | null = null;
+    let id = 0;
     const tick = async () => {
       if (busy) return;
       const { src, w, h } = currentSource();
       if (!src || !w || !h) return;
       busy = true;
       try {
-        const r = await detectWhitelinesPage(src, w, h, { fallback: false });
+        // Freeze the frame first, so detection and capture use the same pixels.
+        let frame: CanvasImageSource = src;
+        if (stream) {
+          const f = (frameRef.current ??= document.createElement("canvas"));
+          f.width = w;
+          f.height = h;
+          f.getContext("2d")?.drawImage(src, 0, 0, w, h);
+          frame = f;
+        }
+        const r = await detectWhitelinesPage(frame, w, h, { fallback: false });
         if (!alive) return;
         const c = normalizeCorners(r.corners);
-        if (c) {
-          setTracked(smoother.push(c));
-          setTracking("found");
-        } else {
-          // Codes covered (a hand, the pen) or out of view: keep warping with the
-          // last good corners, but say we're looking.
+        if (!c) {
+          prev = null;
           setTracking("searching");
+          return;
         }
+        // A photo can't move: capture at once. A camera: wait for a still page.
+        if (stream && !isSteady(prev, c)) {
+          prev = c;
+          setTracking("steadying");
+          return;
+        }
+        const out = captureStill(frame, w, h, c);
+        if (!out) return;
+        clearInterval(id);
+        setStill(out);
+        setTracking("captured");
       } catch (e) {
-        console.error("Whitelines tracking failed", e);
+        console.error("Whitelines capture failed", e);
       } finally {
         busy = false;
       }
     };
-    // A camera is re-checked every 1.5 s; a photo once it has loaded.
-    const id = setInterval(() => {
-      if (stream || !smoother.current()) tick();
-    }, TRACK_EVERY_MS);
+    id = window.setInterval(tick, SEARCH_EVERY_MS);
     tick();
     return () => {
       alive = false;
       clearInterval(id);
     };
-  }, [whitelines, stream, photoUrl, smoother, currentSource]);
+    // `attempt` restarts the search ("Ta ny bild").
+  }, [whitelines, stream, photoUrl, currentSource, captureStill, attempt]);
 
-  const effectiveCorners = whitelines && tracked ? tracked : corners;
-  const clean = whitelines && removeBackground;
+  /** Whitelines: drop the captured page and look for it again. */
+  const retake = useCallback(() => setAttempt((n) => n + 1), []);
 
-  // Output pixel -> raw-camera position. null = no warp ("hold" mode without tracked codes, or corners on one line).
+  // Output pixel -> raw-camera position (manual corners). null = no warp ("hold" mode, or corners on one line).
   const warp = useMemo((): Mat3 | null => {
-    if (mode === "hold" && !(whitelines && tracked)) return null;
+    if (mode === "hold") return null;
     try {
-      return outputToSource(effectiveCorners, mode === "mirror");
+      return outputToSource(corners, mode === "mirror");
     } catch {
       return null;
     }
-  }, [mode, effectiveCorners, whitelines, tracked]);
+  }, [mode, corners]);
 
   // Draw loop: source -> WebGL warp -> output canvas.
   const rendererRef = useRef<DeskRenderer | null>(null);
@@ -259,6 +307,11 @@ export function useDeskCapture() {
           }
         }
         if (!r) return;
+        if (still) {
+          // Whitelines: show the captured page, frozen.
+          r.render(still, null, still.width, still.height, false);
+          return;
+        }
         const size = warp
           ? warpedSize(w, h, { maxLong: MAX_OUTPUT_LONG_SIDE })
           : (() => {
@@ -276,12 +329,14 @@ export function useDeskCapture() {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [stream, photoUrl, warp, currentSource, clean]);
+  }, [stream, photoUrl, warp, currentSource, clean, still]);
 
   useEffect(
     () => () => {
       rendererRef.current?.dispose();
       rendererRef.current = null;
+      captureRef.current?.dispose();
+      captureRef.current = null;
     },
     [],
   );
@@ -317,6 +372,7 @@ export function useDeskCapture() {
     removeBackground,
     setRemoveBackground,
     tracking,
+    retake,
     // extras for the UI
     stream,
     photoUrl,

@@ -132,34 +132,11 @@ export function normalizeTo(c: Corners, w: number, h: number): Corners {
 }
 
 /**
- * Smooths live detections: ignores moves under `minJump` (normalized, 1% =
- * 0.01) and averages the last `window` accepted results. A big move (the page
- * was moved) restarts the average so the view doesn't lag behind.
+ * True when two detections of the same page are close enough to call the page
+ * held still: no corner moved more than `tol` (normalized; 0.008 = 0.8% of the
+ * frame). A still page means a sharp, well-placed capture.
  */
-export function createCornerSmoother({
-  minJump = 0.01,
-  window = 3,
-  restartJump = 0.08,
-}: { minJump?: number; window?: number; restartJump?: number } = {}) {
-  let history: Corners[] = [];
-  let current: Corners | null = null;
-  const maxMove = (a: Corners, b: Corners) => Math.max(...a.map((p, i) => dist(p, b[i]!)));
-  return {
-    /** Feed a new detection; returns the corners to use (unchanged for tiny moves). */
-    push(c: Corners): Corners {
-      if (current && maxMove(current, c) < minJump) return current;
-      if (current && maxMove(current, c) > restartJump) history = [];
-      history = [...history, c].slice(-window);
-      current = [0, 1, 2, 3].map((i) => ({
-        x: history.reduce((s, h) => s + h[i]!.x, 0) / history.length,
-        y: history.reduce((s, h) => s + h[i]!.y, 0) / history.length,
-      })) as Corners;
-      return current;
-    },
-    current: () => current,
-    reset() {
-      history = [];
-      current = null;
-    },
-  };
+export function isSteady(prev: Corners | null, next: Corners, tol = 0.008): boolean {
+  if (!prev) return false;
+  return next.every((p, i) => dist(p, prev[i]!) <= tol);
 }

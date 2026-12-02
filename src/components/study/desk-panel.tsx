@@ -49,19 +49,28 @@ export function DeskPanel({ desk, focus }: { desk: DeskCapture; focus?: FocusReg
           className={cn("h-full w-full object-contain", !desk.active && "hidden")}
         />
         {desk.active && desk.tracking !== "off" && (
-          <span
-            role="status"
-            className={cn(
-              "absolute left-3 top-3 flex items-center gap-1.5 rounded-full border bg-paper/95 px-3 py-1 text-sm shadow-sm",
-              desk.tracking === "found" ? "border-primary/40 text-foreground" : "text-muted-foreground",
+          <div className="absolute left-3 top-3 flex items-center gap-2">
+            <span
+              role="status"
+              className={cn(
+                "flex items-center gap-1.5 rounded-full border bg-paper/95 px-3 py-1 text-sm shadow-sm",
+                desk.tracking === "captured" ? "border-primary/40 text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {desk.tracking === "captured" ? (
+                <>Whitelines-sida fångad <Check className="size-4 text-primary" /></>
+              ) : desk.tracking === "steadying" ? (
+                <><Loader2 className="size-4 animate-spin" /> Sidan hittad, håll still…</>
+              ) : (
+                <><Loader2 className="size-4 animate-spin" /> Letar efter hörnkoderna…</>
+              )}
+            </span>
+            {desk.tracking === "captured" && (
+              <Button size="sm" variant="outline" className="h-7 rounded-full bg-paper/95" onClick={desk.retake}>
+                <Camera className="size-3.5" /> Ta ny bild
+              </Button>
             )}
-          >
-            {desk.tracking === "found" ? (
-              <>Whitelines-sida hittad <Check className="size-4 text-primary" /></>
-            ) : (
-              <><Loader2 className="size-4 animate-spin" /> Letar efter hörnkoderna…</>
-            )}
-          </span>
+          </div>
         )}
         {box && desk.active && (
           <div
