@@ -43,4 +43,6 @@ use the editor.
 - Canvas import is NOT built into the app. New courses are imported by the user asking Claude, which reads Canvas through its own connection and writes the courses through Lovable. Keep courses.manually_edited_fields: imports must still skip hand-edited fields.
 - Course detail saves add each changed field name to `courses.manually_edited_fields` via `src/lib/course-edits.ts`. Why: imports need to know what the user touched.
 - PDF drag-and-drop is handled once, app-wide, by `src/components/pdf-drop-zone.tsx` in the `_app` layout (course page's course, else the last Study course from localStorage, else first active). Why: the browser must never open a dropped file on any page.
+- OpenCV.js loading (`src/lib/page-detect.ts`) resolves a `{ cv }` box, never the Module itself. Why: the Module is a thenable, and resolving with it loops forever and freezes the page.
+- Stored desk corners go through `normalizeCorners`/`normalizeCornersByMode` (`src/lib/desk-settings.ts`); the camera UI sits inside `CameraErrorBoundary`. Why: bad data or a camera error must not crash Study.
 - Literature full-text search goes through the `search_material_chunks` RPC (security invoker, owner RLS); askTutor tries page match first, then this RPC. Printed page = PDF page index − `course_materials.page_offset`.

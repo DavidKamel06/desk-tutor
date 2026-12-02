@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DEFAULT_CORNERS, type Corners } from "@/lib/desk-settings";
+import { DEFAULT_CORNERS, normalizeCorners, type Corners } from "@/lib/desk-settings";
 import type { DeskCapture } from "@/hooks/useDeskCapture";
 
 const NAMES = ["Top left", "Top right", "Bottom right", "Bottom left"];
 
 export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCapture; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const [draft, setDraft] = useState<Corners>(desk.corners);
+  const [draft, setDraft] = useState<Corners>(() => normalizeCorners(desk.corners) ?? DEFAULT_CORNERS);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const dragging = useRef<number | null>(null);
@@ -18,8 +18,9 @@ export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCaptur
     setDetecting(true);
     try {
       const found = await desk.detectCorners();
-      if (found) {
-        setDraft(found);
+      const ok = normalizeCorners(found);
+      if (ok) {
+        setDraft(ok);
         toast.success("Page found. Check the corners, then press Done.");
       } else {
         toast("No page found. Try more even light and a darker surface under the paper, or drag the corners by hand.");
@@ -32,12 +33,17 @@ export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCaptur
   };
 
   useEffect(() => {
-    if (open) setDraft(desk.corners);
+    if (open) setDraft(normalizeCorners(desk.corners) ?? DEFAULT_CORNERS);
   }, [open, desk.corners]);
 
-  useEffect(() => {
-    if (open && video.current) video.current.srcObject = desk.stream;
-  });
+  // Callback ref: attach the stream once when the <video> mounts, not on every render.
+  const attachVideo = useCallback(
+    (v: HTMLVideoElement | null) => {
+      video.current = v;
+      if (v && v.srcObject !== desk.stream) v.srcObject = desk.stream;
+    },
+    [desk.stream],
+  );
 
   const move = (e: React.PointerEvent) => {
     const i = dragging.current;
@@ -62,7 +68,7 @@ export function CalibrateDialog({ desk, open, onOpenChange }: { desk: DeskCaptur
           onPointerUp={() => (dragging.current = null)}
         >
           {desk.stream ? (
-            <video ref={video} autoPlay playsInline muted className="block w-full" />
+            <video ref={attachVideo} autoPlay playsInline muted className="block w-full" />
           ) : desk.photoUrl ? (
             <img src={desk.photoUrl} alt="Uploaded page" className="block w-full" />
           ) : (

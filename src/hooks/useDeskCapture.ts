@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SetupMode } from "@/lib/study-data";
 import {
   DEFAULT_CORNERS,
+  normalizeCorners,
   deskSettingsQuery,
   saveDeskSettings,
   type Corners,
@@ -48,7 +49,7 @@ export function useDeskCapture() {
   const mode: SetupMode = local.setup_mode ?? settings?.setup_mode ?? "tilted";
   const deviceId = local.camera_device_id !== undefined ? local.camera_device_id : (settings?.camera_device_id ?? null);
   const cornersByMode = local.corners ?? settings?.corners ?? {};
-  const corners: Corners = cornersByMode[mode] ?? DEFAULT_CORNERS;
+  const corners: Corners = normalizeCorners(cornersByMode[mode]) ?? DEFAULT_CORNERS;
 
   const persist = useCallback(
     (patch: Partial<DeskSettings>) => {
@@ -182,7 +183,7 @@ export function useDeskCapture() {
       const { src, w, h } = currentSource();
       if (canvas && src && w && h) {
         let r = rendererRef.current;
-        if (r?.canvas !== canvas) {
+        if (r?.canvas !== canvas || r.lost()) {
           r?.dispose();
           try {
             r = createDeskRenderer(canvas);
@@ -203,7 +204,11 @@ export function useDeskCapture() {
               const s = Math.min(1, MAX_OUTPUT_LONG_SIDE / Math.max(w, h));
               return { width: Math.round(w * s), height: Math.round(h * s) };
             })();
-        r.render(src, warp, size.width, size.height);
+        try {
+          r.render(src, warp, size.width, size.height);
+        } catch (e) {
+          console.error("desk render failed", e);
+        }
         if (!stream) return; // a photo only needs one draw per change
       }
       raf = requestAnimationFrame(draw);

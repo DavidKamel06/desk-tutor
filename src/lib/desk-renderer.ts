@@ -47,6 +47,8 @@ export type DeskRenderer = {
   /** Draw `source` warped by `h` (output 0–1 -> source 0–1) into a width x height canvas. */
   render(source: TexImageSource, h: Mat3 | null, width: number, height: number): void;
   dispose(): void;
+  /** True after the browser dropped the WebGL context; create a new renderer then. */
+  lost(): boolean;
 };
 
 /** Returns null when WebGL is unavailable; the caller then shows an error. */
@@ -90,9 +92,18 @@ export function createDeskRenderer(canvas: HTMLCanvasElement): DeskRenderer | nu
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   const uH = gl.getUniformLocation(program, "u_h");
 
+  let lost = false;
+  const onLost = (e: Event) => {
+    e.preventDefault();
+    lost = true;
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+
   return {
     canvas,
+    lost: () => lost || gl.isContextLost(),
     render(source, h, width, height) {
+      if (lost || gl.isContextLost()) return;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       gl.viewport(0, 0, width, height);
@@ -102,6 +113,8 @@ export function createDeskRenderer(canvas: HTMLCanvasElement): DeskRenderer | nu
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     },
     dispose() {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      if (gl.isContextLost()) return;
       gl.deleteTexture(texture);
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);

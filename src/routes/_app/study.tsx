@@ -15,6 +15,7 @@ import { askTutor } from "@/lib/tutor.functions";
 import type { TutorInput } from "@/lib/tutor-types";
 import { useDeskCapture } from "@/hooks/useDeskCapture";
 import { CalibrateDialog } from "@/components/study/calibrate-dialog";
+import { CameraErrorBoundary } from "@/components/camera-error-boundary";
 import { CheckCheck, Lightbulb, Layers, MessageCircleQuestion, Mic, MicOff, Video } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -210,7 +211,9 @@ function Study() {
               <CalendarClock className="size-4" /> Exam in {days} {days === 1 ? "day" : "days"}: review your top mistake topics
             </Link>
           )}
-          <DeskPanel desk={desk} focus={focus} />
+          <CameraErrorBoundary>
+            <DeskPanel desk={desk} focus={focus} />
+          </CameraErrorBoundary>
           <div className="flex flex-wrap gap-2">
             <Button size="lg" onClick={() => (desk.stream ? desk.stop() : desk.start())}>
               <Video className="size-4" /> {desk.stream ? "Disconnect desk" : "Connect desk"}
@@ -246,7 +249,9 @@ function Study() {
             </Button>
           </div>
         </div>
-        <CalibrateDialog desk={desk} open={calibrating} onOpenChange={setCalibrating} />
+        <CameraErrorBoundary>
+          <CalibrateDialog desk={desk} open={calibrating} onOpenChange={setCalibrating} />
+        </CameraErrorBoundary>
         <Conversation
           messages={messages}
           busy={busy}

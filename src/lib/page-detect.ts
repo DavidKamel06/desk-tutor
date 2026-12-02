@@ -16,29 +16,58 @@ const MIN_AREA_SHARE = 0.1;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type CV = any;
 
-let loading: Promise<CV> | null = null;
+const LOAD_TIMEOUT_MS = 45_000;
+/** Wrapped in a box: the OpenCV Module is a thenable, and resolving a Promise with it loops forever. */
+let loading: Promise<{ cv: CV }> | null = null;
 
-export function loadOpenCV(): Promise<CV> {
+function loadOpenCV(): Promise<{ cv: CV }> {
   if (loading) return loading;
-  loading = new Promise<CV>((resolve, reject) => {
+  loading = new Promise<{ cv: CV }>((resolve, reject) => {
     const w = window as unknown as { cv?: CV };
-    const ready = () => {
-      const cv = w.cv;
-      if (cv?.Mat) return resolve(cv);
-      // Some builds expose a Promise, others a Module that calls back when the wasm is ready.
-      if (cv instanceof Promise) return cv.then(resolve, reject);
-      if (cv) cv.onRuntimeInitialized = () => resolve(cv);
-      else reject(new Error("OpenCV.js loaded but didn't start"));
+    let settled = false;
+    const done = (cv: CV) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(timer);
+      resolve({ cv });
     };
-    if (w.cv) return ready();
+    const fail = (msg: string) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(poll);
+      clearTimeout(timer);
+      reject(new Error(msg));
+    };
+    const timer = setTimeout(() => fail("OpenCV.js took too long to start. Drag the corners by hand."), LOAD_TIMEOUT_MS);
+    // Ready only when the wasm runtime has initialised (cv.Mat exists); never touch cv before that.
+    const check = () => {
+      const cv = w.cv;
+      if (cv && typeof cv.Mat === "function") done(cv);
+    };
+    const poll = setInterval(check, 200);
+    const hook = () => {
+      const cv = w.cv;
+      if (!cv) return fail("OpenCV.js loaded but didn't start.");
+      if (typeof cv.Mat === "function") return done(cv);
+      const prev = cv.onRuntimeInitialized;
+      cv.onRuntimeInitialized = () => {
+        try {
+          prev?.();
+        } finally {
+          check();
+        }
+      };
+    };
+    if (w.cv) return hook();
     const script = document.createElement("script");
     script.src = OPENCV_URL;
     script.async = true;
-    script.onload = ready;
-    script.onerror = () => reject(new Error("Couldn't download OpenCV.js. Check your connection."));
+    script.onload = hook;
+    script.onerror = () => fail("Couldn't download OpenCV.js. Check your connection.");
     document.head.appendChild(script);
   });
-  // Let a failed download be retried on the next press.
+  // Let a failure be retried on the next press.
   loading.catch(() => (loading = null));
   return loading;
 }
@@ -53,8 +82,16 @@ export async function detectPage(
   srcH: number,
 ): Promise<Corners | null> {
   if (!srcW || !srcH) return null;
-  const cv = await loadOpenCV();
+  const { cv } = await loadOpenCV();
+  try {
+    return findPage(cv, source, srcW, srcH);
+  } catch (e) {
+    console.error("page detection failed", e);
+    throw new Error("Auto-detect failed. Drag the corners by hand.");
+  }
+}
 
+function findPage(cv: CV, source: CanvasImageSource, srcW: number, srcH: number): Corners | null {
   const scale = Math.min(1, DETECT_LONG_SIDE / Math.max(srcW, srcH));
   const w = Math.round(srcW * scale);
   const h = Math.round(srcH * scale);
@@ -65,13 +102,15 @@ export async function detectPage(
   if (!ctx) return null;
   ctx.drawImage(source, 0, 0, w, h);
 
-  const src = cv.imread(canvas);
-  const gray = new cv.Mat();
-  const edges = new cv.Mat();
-  const kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-  const contours = new cv.MatVector();
-  const hierarchy = new cv.Mat();
+  const mats: { delete(): void }[] = [];
+  const keep = <T extends { delete(): void }>(m: T) => (mats.push(m), m);
   try {
+    const src = keep(cv.imread(canvas));
+    const gray = keep(new cv.Mat());
+    const edges = keep(new cv.Mat());
+    const kernel = keep(cv.Mat.ones(3, 3, cv.CV_8U));
+    const contours = keep(new cv.MatVector());
+    const hierarchy = keep(new cv.Mat());
     cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
     cv.GaussianBlur(gray, gray, new cv.Size(5, 5), 0);
     cv.Canny(gray, edges, 50, 150);
@@ -101,11 +140,12 @@ export async function detectPage(
     }
     return best ? orderCorners(best) : null;
   } finally {
-    src.delete();
-    gray.delete();
-    edges.delete();
-    kernel.delete();
-    contours.delete();
-    hierarchy.delete();
+    for (const m of mats) {
+      try {
+        m.delete();
+      } catch {
+        /* already freed */
+      }
+    }
   }
 }

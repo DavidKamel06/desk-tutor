@@ -15,6 +15,28 @@ export const DEFAULT_CORNERS: Corners = [
   { x: 0.1, y: 0.9 },
 ];
 
+const isPoint = (p: unknown): p is Point =>
+  typeof p === "object" && p !== null &&
+  Number.isFinite((p as Point).x) && Number.isFinite((p as Point).y);
+
+/** A stored corner set, or null when it isn't 4 finite points; values are clamped to 0–1. */
+export function normalizeCorners(v: unknown): Corners | null {
+  if (!Array.isArray(v) || v.length !== 4 || !v.every(isPoint)) return null;
+  const c = (n: number) => Math.min(1, Math.max(0, n));
+  return v.map((p) => ({ x: c(p.x), y: c(p.y) })) as Corners;
+}
+
+/** Keep only well-formed corner sets per setup mode. */
+export function normalizeCornersByMode(v: unknown): CornersByMode {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
+  const out: CornersByMode = {};
+  for (const m of ["tilted", "mirror", "hold"] as const) {
+    const c = normalizeCorners((v as Record<string, unknown>)[m]);
+    if (c) out[m] = c;
+  }
+  return out;
+}
+
 export type DeskSettings = {
   setup_mode: SetupMode;
   camera_device_id: string | null;
@@ -33,7 +55,7 @@ export const deskSettingsQuery = queryOptions({
     return {
       setup_mode: (data?.setup_mode as SetupMode | undefined) ?? "tilted",
       camera_device_id: data?.camera_device_id ?? null,
-      corners: (data?.corners as unknown as CornersByMode | undefined) ?? {},
+      corners: normalizeCornersByMode(data?.corners),
       default_language: (data?.default_language as Lang | undefined) ?? "en",
       answer_mode: (data?.answer_mode as AnswerMode | undefined) ?? "hints_only",
       voice_on: data?.voice_on ?? false,
