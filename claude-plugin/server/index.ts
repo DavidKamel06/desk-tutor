@@ -17,7 +17,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import jpeg from "jpeg-js";
 import { z } from "zod";
-import { downscale, findPage, warpPage } from "@/lib/desk-scan";
+import { downscale, findPage, findPaperEdges, warpPage } from "@/lib/desk-scan";
+import type { Corners } from "@/lib/desk-settings";
 import type { ImageLike } from "@/lib/page-detect";
 import { createCaptureGate } from "@/lib/whitelines";
 
@@ -64,18 +65,41 @@ function encode(img: ImageLike, quality = 88): string {
   ).toString("base64");
 }
 
-type Scan = { image: ImageLike; found: boolean; frames: number };
+/**
+ * What was sent: the page via its corner codes, the paper via its outline,
+ * the whole frame (only when asked for), or nothing.
+ */
+type Scan = {
+  image: ImageLike | null;
+  via: "codes" | "edges" | "frame" | "none";
+  /** Frames checked, and how many of them had all 4 codes. */
+  frames: number;
+  hits: number;
+};
 
 /**
  * Frames come from the camera (or a test folder) one by one; the newest is
  * checked for the page. Capture when two detections in a row agree (held
  * still) or after 3 detections (a hand always moves a little).
  */
-async function scan(waitSeconds: number): Promise<Scan> {
+async function scan(waitSeconds: number, fullFrame: boolean): Promise<Scan> {
   const { cv } = await loadCV();
   const gate = createCaptureGate({ maxWaits: 3 });
   let last: ImageLike | null = null;
   let frames = 0;
+  // No corner codes: crop to the sheet of paper. The whole frame (face, room)
+  // is only sent when the student asked for it.
+  let lastFound: { img: ImageLike; corners: Corners } | null = null;
+  let hits = 0;
+  const fallback = (img: ImageLike): Scan => {
+    // Codes seen in some frame but never twice in a row: that frame beats a guess.
+    if (lastFound)
+      return { image: warpPage(lastFound.img, lastFound.corners), via: "codes", frames, hits };
+    const edges = findPaperEdges(cv, img);
+    if (edges) return { image: warpPage(img, edges), via: "edges", frames, hits };
+    if (fullFrame) return { image: downscale(img, 1600), via: "frame", frames, hits };
+    return { image: null, via: "none", frames, hits };
+  };
   const check = (file: string): Scan | null => {
     const img = decode(file);
     last = img;
@@ -85,8 +109,10 @@ async function scan(waitSeconds: number): Promise<Scan> {
       gate.miss();
       return null;
     }
+    hits++;
+    lastFound = { img, corners };
     return gate.push(corners).decision === "capture"
-      ? { image: warpPage(img, corners), found: true, frames }
+      ? { image: warpPage(img, corners), via: "codes", frames, hits }
       : null;
   };
 
@@ -99,7 +125,7 @@ async function scan(waitSeconds: number): Promise<Scan> {
       if (r) return r;
     }
     if (!last) throw new Error("no test frames");
-    return { image: downscale(last, 1600), found: false, frames };
+    return fallback(last);
   }
 
   const dir = mkdtempSync(path.join(tmpdir(), "desk-tutor-"));
@@ -155,7 +181,7 @@ async function scan(waitSeconds: number): Promise<Scan> {
             return;
           }
           if (done) return;
-          if (last) finish({ image: downscale(last, 1600), found: false, frames });
+          if (last) finish(fallback(last));
           else
             finish(
               new Error(err.replace(/^error: /, "").trim() || `camera helper exited (${code})`),
@@ -180,7 +206,8 @@ server.registerTool(
     title: "Scan the desk page",
     description:
       "Take a picture of the paper the student holds up to (or has in front of) the Mac's camera and return it as an image. " +
-      "On Whitelines paper the page is found by its four corner codes and returned flattened (A4, top-down); otherwise the plain camera frame. " +
+      "On Whitelines paper the page is found by its four corner codes and returned flattened (A4, top-down); otherwise the sheet is cropped by its outline. " +
+      "The whole camera frame (with the student's face and room) is never sent unless full_frame is true: set it only when the student explicitly asks for the whole camera picture. " +
       "Call it before answering anything about the student's page, notes or handwritten work.",
     inputSchema: {
       wait_seconds: z
@@ -189,18 +216,31 @@ server.registerTool(
         .max(20)
         .optional()
         .describe("How long to look for the page (default 8)."),
+      full_frame: z
+        .boolean()
+        .optional()
+        .describe(
+          "Send the whole camera frame when no page is found. Only when the student explicitly asks for it.",
+        ),
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  async ({ wait_seconds }) => {
+  async ({ wait_seconds, full_frame }) => {
     try {
-      const r = await scan(wait_seconds ?? 8);
-      const note = r.found
-        ? "Whitelines page found by its corner codes and flattened to A4."
-        : `Corner codes not found within ${wait_seconds ?? 8} s (${r.frames} frames), so this is the whole camera frame. If the page is hard to read, ask the student to hold it closer, all four corners in view, and still.`;
+      const secs = wait_seconds ?? 8;
+      const r = await scan(secs, full_frame ?? false);
+      const retry = "Ask the student to hold the page closer, all four corners in view, and still.";
+      const note = {
+        codes: `Whitelines page found by its corner codes and flattened to A4 (codes in ${r.hits} of ${r.frames} frames).`,
+        edges: `Corner codes not found within ${secs} s (${r.frames} frames); this is the sheet cropped by its outline and flattened (may be cut or skewed). If it is hard to read: ${retry}`,
+        frame: `No page found within ${secs} s; this is the whole camera frame, as the student asked.`,
+        none: `No page found within ${secs} s (${r.frames} frames), so no picture was sent (the whole camera frame stays private). ${retry}`,
+      }[r.via];
       return {
         content: [
-          { type: "image" as const, data: encode(r.image), mimeType: "image/jpeg" },
+          ...(r.image
+            ? [{ type: "image" as const, data: encode(r.image), mimeType: "image/jpeg" }]
+            : []),
           { type: "text" as const, text: note },
         ],
       };

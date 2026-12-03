@@ -21,6 +21,7 @@ Use it in a normal chat. Local tools may not be available in Cowork mode.
   camera named in `$DESK_CAMERA`) for up to 8 s.
 - `server/index.ts`: the MCP server. Checks the newest frame with the web app's
   detector (`src/lib/desk-scan.ts`, `src/lib/page-detect.ts`), captures when the
-  page is held still, warps it to A4. Falls back to the plain frame. Frames are
+  page is held still, warps it to A4. Without codes it crops to the sheet by its
+  outline; the whole camera frame (face, room) is only sent if you ask. Frames are
   deleted right after.
 - Test without a camera: `DESK_SCAN_TEST_FRAMES=<dir with .jpg frames>`.

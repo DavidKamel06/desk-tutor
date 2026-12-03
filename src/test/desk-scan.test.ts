@@ -4,7 +4,7 @@
  */
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
-import { downscale, findPage, warpPage } from "@/lib/desk-scan";
+import { downscale, findPage, findPaperEdges, warpPage } from "@/lib/desk-scan";
 import { projectRectangle } from "@/lib/homography";
 import { renderScene } from "./helpers/synthetic-whitelines";
 
@@ -85,5 +85,21 @@ describe("scan a 1080p camera frame", () => {
     });
     const { image } = renderScene({ width: 1920, height: 1080, page, codes: false, noise: 1.5 });
     expect(findPage(cv, image)).toBeNull();
+  }, 60_000);
+
+  it("without codes, finds the sheet by its outline so only the paper is sent", () => {
+    const page = projectRectangle(210, 297, {
+      focal: 1440,
+      principal: { x: 960, y: 540 },
+      distance: 480,
+      yaw: 15,
+    });
+    const { image } = renderScene({ width: 1920, height: 1080, page, codes: false, noise: 1.5 });
+    const edges = findPaperEdges(cv, image);
+    expect(edges).not.toBeNull();
+    edges!.forEach((p, i) => {
+      expect(Math.abs(p.x * 1920 - page[i]!.x)).toBeLessThan(15);
+      expect(Math.abs(p.y * 1080 - page[i]!.y)).toBeLessThan(15);
+    });
   }, 60_000);
 });

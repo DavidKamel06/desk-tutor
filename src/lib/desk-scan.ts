@@ -6,7 +6,7 @@
  */
 import type { Corners } from "@/lib/desk-settings";
 import { applyHomography, outputToSource, warpedSize } from "@/lib/homography";
-import { findWhitelinesInImage, type ImageLike } from "@/lib/page-detect";
+import { findPageEdgesInImage, findWhitelinesInImage, type ImageLike } from "@/lib/page-detect";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type CV = any;
@@ -88,4 +88,13 @@ export function warpPage(img: ImageLike, corners: Corners, maxLong = 1600): Imag
 /** Find the Whitelines page in a full-size frame; corners normalized 0–1, or null. */
 export function findPage(cv: CV, frame: ImageLike): Corners | null {
   return findWhitelinesInImage(cv, downscale(frame, DETECT_LONG_SIDE)).corners;
+}
+
+/**
+ * Any sheet of paper, by its outline (no corner codes needed): corners
+ * normalized 0–1, or null. Used so the tool can send just the paper, never
+ * the whole camera frame with the student's face in it.
+ */
+export function findPaperEdges(cv: CV, frame: ImageLike): Corners | null {
+  return findPageEdgesInImage(cv, downscale(frame, 640));
 }
