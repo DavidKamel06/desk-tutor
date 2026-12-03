@@ -8,6 +8,13 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { loadEnv } from "vite";
+
+// Server-only secrets for running locally without Lovable Cloud (ANTHROPIC_API_KEY
+// in .env.local, which git ignores): put them in process.env for the dev server's
+// server functions. Never added to `define`, so they stay out of the browser bundle.
+for (const [key, value] of Object.entries(loadEnv("development", process.cwd(), "ANTHROPIC_")))
+  process.env[key] ??= value;
 
 export default defineConfig({
   tanstackStart: {

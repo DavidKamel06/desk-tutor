@@ -2,6 +2,7 @@ import { streamResponse, type ResponsesInputItem } from "@lovable.dev/ai-gateway
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { TutorInput, TutorReply } from "./tutor-types";
+import { claudeConfigured, claudeJson } from "./claude-tutor.server";
 import { chunkHasExercise, exerciseNumber, isAnswerKeyChunk, replyLanguage } from "./materials";
 
 type Db = SupabaseClient<Database>;
@@ -85,6 +86,8 @@ async function jsonCall<T>(
   schema: Schema,
   effort?: "low" | "high",
 ): Promise<T> {
+  // Claude when ANTHROPIC_API_KEY is set (e.g. running locally), else Lovable's gateway.
+  if (claudeConfigured()) return claudeJson<T>(instructions, input, schema, effort);
   const stream = await streamResponse({
     model,
     instructions,
