@@ -4,7 +4,7 @@ Study in the normal Claude chat: hold your page up to the Mac's camera and say
 "kolla min sida" / "har jag rätt?" / "ge en ledtråd". Claude calls the tool
 `scan_desk_page`, which takes a picture, finds the Whitelines page by its four
 corner codes, flattens it to A4 and hands it to Claude. Claude then tutors from
-it: hints first, the first wrong step, short answers.
+it: hints, advice or the full answer, whichever you ask for.
 
 ## Install
 
