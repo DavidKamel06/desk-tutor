@@ -1,0 +1,22 @@
+{
+  "name": "desk-tutor-camera",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude desktop tool: scan the Whitelines page you hold up to the Mac camera.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "pack": "node build.mjs && mcpb pack bundle desk-tutor-camera.mcpb",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@techstark/opencv-js": "^4.10.0-release.1",
+    "jpeg-js": "^0.4.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
+    "esbuild": "^0.28.2"
+  }
+}

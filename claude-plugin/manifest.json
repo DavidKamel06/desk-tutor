@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-latest.schema.json",
+  "manifest_version": "0.3",
+  "name": "desk-tutor-camera",
+  "display_name": "Desk Tutor camera",
+  "version": "0.1.0",
+  "description": "Hold up your page to the Mac's camera; Claude scans it and helps or corrects you.",
+  "long_description": "Adds the tool scan_desk_page: it takes a picture with the Mac's camera, finds a Whitelines page by its four corner codes, flattens it to a top-down A4 image and gives it to Claude, which then tutors you from it (hints first, points to the first wrong step). Frames stay on your Mac and are deleted right after the scan.",
+  "author": { "name": "David Kamel" },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.cjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.cjs"]
+    }
+  },
+  "tools": [
+    {
+      "name": "scan_desk_page",
+      "description": "Picture of the page in front of the Mac's camera, flattened to A4 on Whitelines paper."
+    }
+  ],
+  "keywords": ["study", "camera", "whitelines", "tutor"],
+  "compatibility": { "platforms": ["darwin"], "runtimes": { "node": ">=18.0.0" } }
+}
