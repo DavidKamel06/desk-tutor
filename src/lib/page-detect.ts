@@ -10,9 +10,9 @@
 import type { Corners, Point } from "@/lib/desk-settings";
 import { orderCorners } from "@/lib/homography";
 import {
+  dedupeMarkers,
   dropClustered,
   normalizeTo,
-  polygonArea,
   selectPageFromMarkers,
   type Marker,
 } from "@/lib/whitelines";
@@ -151,7 +151,7 @@ export type WhitelinesResult = {
   corners: Corners | null;
   /** Corner codes found (0–4), for the status chip. */
   markers: number;
-  via: "markers" | "qr" | "edges" | null;
+  via: "markers" | "edges" | null;
 };
 
 /**
@@ -197,130 +197,80 @@ function toGray(cv: CV, img: ImageLike, keep: <M extends { delete(): void }>(m: 
 }
 
 /**
- * How dark a blob is against the paper around it: the mean of the darkest
- * quarter of its bounding box over the mean of the brightest half of a ring
- * around it. Printed codes are ~0.15–0.53; blurred pen strokes ~0.5–0.8.
+ * Real Whitelines codes: a rounded square OUTLINE that is slightly LIGHTER than
+ * the grey paper (white like the lines, ~5–10 grey levels brighter), with a
+ * small light symbol inside. Find them as light rings:
+ * 1. keep only thin light structures (white top-hat),
+ * 2. keep pixels a few levels brighter than the paper around them,
+ * 3. take closed outlines with a clear hole in the middle that fill a square.
+ * Returned in pixels of the frame, outer outline as pts.
  */
-function darkness(g: Uint8Array, w: number, h: number, pts: Point[], side: number): number {
-  const xs = pts.map((p) => p.x);
-  const ys = pts.map((p) => p.y);
-  const x0 = Math.max(0, Math.floor(Math.min(...xs)));
-  const y0 = Math.max(0, Math.floor(Math.min(...ys)));
-  const x1 = Math.min(w - 1, Math.ceil(Math.max(...xs)));
-  const y1 = Math.min(h - 1, Math.ceil(Math.max(...ys)));
-  const pad = Math.max(3, Math.round(side * 0.8));
-  const inside: number[] = [];
-  const ring: number[] = [];
-  for (let y = Math.max(0, y0 - pad); y <= Math.min(h - 1, y1 + pad); y++)
-    for (let x = Math.max(0, x0 - pad); x <= Math.min(w - 1, x1 + pad); x++) {
-      const v = g[y * w + x]!;
-      if (x >= x0 && x <= x1 && y >= y0 && y <= y1) inside.push(v);
-      else ring.push(v);
-    }
-  if (!inside.length || !ring.length) return 1;
-  inside.sort((p, q) => p - q);
-  ring.sort((p, q) => q - p);
-  const mean = (v: number[], n: number) => v.slice(0, n).reduce((s2, x) => s2 + x, 0) / n;
-  const dark = mean(inside, Math.max(1, inside.length >> 2));
-  const bright = mean(ring, Math.max(1, ring.length >> 1));
-  return dark / Math.max(1, bright);
-}
-
-/** Largest darkness() a corner code may have. */
-const MAX_DARKNESS = 0.56;
-
-/**
- * Square, dark, filled blobs that could be corner codes, in pixels of the frame.
- * At webcam resolution a code's inner pattern blurs away, so holes are allowed
- * but not required. What rules out handwriting: the blob must fill the square
- * fitted to it (round loops don't), be mostly ink (drawn boxes aren't), and be
- * much darker than the paper around it (blurred pen strokes aren't).
- * Runs the threshold at two block sizes: the smaller one keeps a far code apart
- * from the dark desk right next to the page edge.
- */
-function markerCandidatesFromGray(cv: CV, gray: CV): Marker[] {
+function lightCodeCandidates(cv: CV, gray: CV): Marker[] {
   return withMats((keep) => {
     const w: number = gray.cols;
     const h: number = gray.rows;
-    const g = gray.data as Uint8Array;
     const blurred = keep(new cv.Mat());
-    cv.GaussianBlur(gray, blurred, new cv.Size(3, 3), 0);
-    const minArea = Math.max(20, w * h * 0.00002); // a far code at a steep tilt: ~11 x 5 px at 1280
+    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0); // the ring is 3+ px wide: smoothing keeps it, noise goes
+    // White top-hat: the frame minus its "opening" (light details thinner than
+    // the kernel removed). What remains are thin light structures only: the
+    // code rings, their symbols and the ruled lines; not the page itself, so
+    // the bright page edge against a dark desk doesn't light up.
+    const k = Math.max(7, Math.round(Math.max(w, h) / 140) | 1); // 9 at 1280 px: wider than a ring's stroke
+    const diff = keep(new cv.Mat());
+    const kernelTop = keep(cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(k, k)));
+    cv.morphologyEx(blurred, diff, cv.MORPH_TOPHAT, kernelTop);
+    const minArea = Math.max(40, w * h * 0.00004);
     const maxArea = w * h * 0.01;
     const out: Marker[] = [];
-    const long = Math.max(w, h);
-    for (const block of [
-      Math.max(15, Math.round(long / 40) | 1),
-      Math.max(11, Math.round(long / 90) | 1),
-    ]) {
+    // [brighter than paper by more than `level`, gap-closing kernel size]
+    for (const [level, gap] of [
+      [1, 3],
+      [2, 3],
+      [2, 5],
+      [4, 3],
+    ] as const) {
       const bin = keep(new cv.Mat());
-      cv.adaptiveThreshold(
-        blurred,
-        bin,
-        255,
-        cv.ADAPTIVE_THRESH_MEAN_C,
-        cv.THRESH_BINARY_INV,
-        block,
-        10,
-      );
+      cv.threshold(diff, bin, level, 255, cv.THRESH_BINARY);
+      // Close small gaps in the faint ring.
+      const kernel = keep(cv.Mat.ones(gap, gap, cv.CV_8U));
+      cv.morphologyEx(bin, bin, cv.MORPH_CLOSE, kernel);
       const contours = keep(new cv.MatVector());
       const hierarchy = keep(new cv.Mat());
-      cv.findContours(bin, contours, hierarchy, cv.RETR_TREE, cv.CHAIN_APPROX_SIMPLE);
+      cv.findContours(bin, contours, hierarchy, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE);
       const hier = hierarchy.data32S as Int32Array;
-      const parent = (i: number) => hier[i * 4 + 3] ?? -1;
-      const firstChild = (i: number) => hier[i * 4 + 2] ?? -1;
-      const next = (i: number) => hier[i * 4] ?? -1;
-      const depth = (i: number) => {
-        let d = 0;
-        for (let p = parent(i); p >= 0; p = parent(p)) d++;
-        return d;
-      };
       const n = contours.size();
       for (let i = 0; i < n; i++) {
-        // Even depth = outer boundary of an ink region; odd depth = a hole in one.
-        if (depth(i) % 2 !== 0) continue;
+        if ((hier[i * 4 + 3] ?? -1) >= 0) continue; // a hole, not an outline
         const c = keep(contours.get(i));
         const area = cv.contourArea(c);
         if (area < minArea || area > maxArea) continue;
-        // Fit a quad; a small code's outline is jagged, so loosen the fit until it gives 4 points.
+        // A ring: its biggest hole is a good part of it.
+        let hole = 0;
+        for (let j = hier[i * 4 + 2] ?? -1; j >= 0; j = hier[j * 4] ?? -1)
+          hole = Math.max(hole, cv.contourArea(keep(contours.get(j))));
+        if (hole < 0.2 * area || hole > 0.85 * area) continue;
         const perimeter = cv.arcLength(c, true);
         let approx = keep(new cv.Mat());
-        for (const eps of [0.05, 0.08, 0.12]) {
+        for (const eps of [0.04, 0.06, 0.09]) {
           approx = keep(new cv.Mat());
           cv.approxPolyDP(c, approx, eps * perimeter, true);
           if (approx.rows <= 4) break;
         }
         if (approx.rows !== 4 || !cv.isContourConvex(approx)) continue;
-        // Square-like: the blob's area matches its fitted quad. Blur rounds a small
-        // code's corners (extent up to ~1.25, ~1.5 when only a few pixels wide); a
-        // round loop's 4-point fit is the inscribed square, so the loop is ~1.57x
-        // bigger and fails here. Tiny blobs get more room; darkness() below keeps
-        // tiny ink dots out.
+        // Square-like (rounded corners make the outline ~5–10% smaller than its fitted quad's corners allow).
         const extent = area / Math.max(1, cv.contourArea(approx));
-        if (extent < 0.85 || extent > (area < 100 ? 1.55 : 1.38)) continue;
+        if (extent < 0.85 || extent > 1.3) continue;
         const rect = cv.minAreaRect(c);
         const rl = Math.max(rect.size.width, rect.size.height);
         const rs = Math.max(1, Math.min(rect.size.width, rect.size.height));
-        if (rl / rs > 4) continue; // allows steep foreshortening
-        // Mostly ink: subtract the holes (direct children).
-        let holes = 0;
-        for (let k = firstChild(i); k >= 0; k = next(k))
-          holes += cv.contourArea(keep(contours.get(k)));
-        if ((area - holes) / area < 0.35) continue;
-        const quad: Point[] = [0, 1, 2, 3].map((k) => ({
-          x: approx.data32S[k * 2],
-          y: approx.data32S[k * 2 + 1],
-        }));
-        if (darkness(g, w, h, quad, Math.sqrt(area)) > MAX_DARKNESS) continue;
-        const center = {
-          x: quad.reduce((s2, p) => s2 + p.x, 0) / 4,
-          y: quad.reduce((s2, p) => s2 + p.y, 0) / 4,
-        };
-        // Keep the whole outline: the outer corner is its point farthest from the page centre,
-        // which is more exact than a vertex of the fitted quad when the code is a few pixels wide.
+        if (rl / rs > 4) continue;
         const cp = c.data32S as Int32Array;
         const pts: Point[] = [];
-        for (let k = 0; k + 1 < cp.length; k += 2) pts.push({ x: cp[k]!, y: cp[k + 1]! });
+        for (let q = 0; q + 1 < cp.length; q += 2) pts.push({ x: cp[q]!, y: cp[q + 1]! });
+        const center = {
+          x: pts.reduce((s2, p) => s2 + p.x, 0) / pts.length,
+          y: pts.reduce((s2, p) => s2 + p.y, 0) / pts.length,
+        };
         out.push({ center, pts, area });
       }
     }
@@ -328,62 +278,30 @@ function markerCandidatesFromGray(cv: CV, gray: CV): Marker[] {
   });
 }
 
-/** Marker candidates in an RGBA frame (pixels). Exported for tests. */
-export function findMarkerCandidates(cv: CV, img: ImageLike): Marker[] {
-  return withMats((keep) => markerCandidatesFromGray(cv, toGray(cv, img, keep)));
-}
-
-/** Corner codes via OpenCV's QR detector, for builds and papers where it works. */
-function findQrMarkers(cv: CV, img: ImageLike): Marker[] {
-  if (typeof cv.QRCodeDetector !== "function") return [];
-  return withMats((keep) => {
-    const src = keep(cv.matFromImageData(img));
-    const gray = keep(new cv.Mat());
-    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-    const qr = keep(new cv.QRCodeDetector());
-    const pts = keep(new cv.Mat());
-    if (typeof qr.detectMulti !== "function" || !qr.detectMulti(gray, pts)) return [];
-    const f = pts.data32F as Float32Array;
-    const out: Marker[] = [];
-    for (let k = 0; k + 8 <= f.length; k += 8) {
-      const q = [0, 1, 2, 3].map((j) => ({ x: f[k + j * 2]!, y: f[k + j * 2 + 1]! }));
-      const center = {
-        x: q.reduce((s, p) => s + p.x, 0) / 4,
-        y: q.reduce((s, p) => s + p.y, 0) / 4,
-      };
-      out.push({ center, pts: q, area: Math.abs(polygonArea(q)) });
-    }
-    return out;
-  });
+/** Light-ring code candidates in an RGBA frame (pixels). Exported for tests. */
+export function findLightCodeCandidates(cv: CV, img: ImageLike): Marker[] {
+  return withMats((keep) => lightCodeCandidates(cv, toGray(cv, img, keep)));
 }
 
 /**
- * Whitelines detector on one frame: contour markers first (fast), OpenCV's
- * QR detector if that finds fewer than 4. Corners are normalized 0–1.
+ * Whitelines detector on one frame: light-ring corner codes, then the strict
+ * "can these be one A4 page's codes?" selection. Corners are normalized 0–1.
  */
 export function findWhitelinesInImage(cv: CV, img: ImageLike): WhitelinesResult {
   return withMats((keep) => {
     const { width: w, height: h } = img;
     const gray = toGray(cv, img, keep);
+    // The same code is found at several thresholds: merge before looking for look-alike grids.
+    const markers = dropClustered(dedupeMarkers(lightCodeCandidates(cv, gray)));
     // Near and far codes differ a lot in size at a steep tilt (~30x in area).
-    const select = (ms: Marker[]) =>
-      selectPageFromMarkers(ms, {
-        frameArea: w * h,
-        frameWidth: w,
-        frameHeight: h,
-        minAreaShare: 0.02,
-        maxAreaRatio: 40,
-      });
-    const markers = dropClustered(markerCandidatesFromGray(cv, gray));
-    const corners = select(markers);
+    const corners = selectPageFromMarkers(markers, {
+      frameArea: w * h,
+      frameWidth: w,
+      frameHeight: h,
+      minAreaShare: 0.02,
+      maxAreaRatio: 40,
+    });
     if (corners) return { corners: normalizeTo(corners, w, h), markers: 4, via: "markers" };
-    try {
-      const qr = findQrMarkers(cv, img);
-      const viaQr = qr.length >= 4 ? select(qr) : null;
-      if (viaQr) return { corners: normalizeTo(viaQr, w, h), markers: 4, via: "qr" };
-    } catch {
-      /* no usable QR detector in this build */
-    }
     return { corners: null, markers: Math.min(3, markers.length), via: null };
   });
 }

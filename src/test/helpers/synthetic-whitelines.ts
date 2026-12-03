@@ -13,12 +13,13 @@ type RGB = [number, number, number];
 const PAGE_W = 210; // A4, mm
 const PAGE_H = 297;
 const PX_PER_MM = 5; // page texture resolution
-const CODE = 8; // corner code side, mm
 const INSET = 6; // code distance from the page edge, mm
 
 const PAPER: RGB = [204, 204, 201];
 const LINE: RGB = [243, 243, 241];
-const CODE_DARK: RGB = [32, 32, 36];
+/** Corner code: a rounded light outline, ~12 mm (measured: ~24 px on a ~400 px wide page). */
+const LIGHT_CODE = 12;
+const LIGHT_RING = 1.8; // measured: ~3.5 px stroke on a ~24 px code
 
 /** Outer corners of the 4 corner codes on the page, mm, TL TR BR BL. */
 export const CODE_OUTER_MM: Corners = [
@@ -41,6 +42,8 @@ export type SceneOptions = {
   noise?: number;
   /** Draw the 4 corner codes (off: plain lined paper). */
   codes?: boolean;
+  /** How much lighter than the paper the light codes are, 0–255 (real: ~8, faint ones ~4). */
+  codeContrast?: number;
   /** A laptop keyboard (grid of dark keys) along the bottom of the frame. */
   keyboard?: boolean;
   /** Dark square-ish spots of random size around the page (eyes, hair, shadows, clutter); anywhere when codes is false. */
@@ -66,7 +69,7 @@ function rng(seed: number) {
 }
 
 /** The page as an RGB texture at PX_PER_MM. */
-function drawPage(codes: boolean, rand: ReturnType<typeof rng>) {
+function drawPage(codes: boolean, rand: ReturnType<typeof rng>, contrast = 8) {
   const w = PAGE_W * PX_PER_MM;
   const h = PAGE_H * PX_PER_MM;
   const tex = new Uint8ClampedArray(w * h * 3);
@@ -97,18 +100,41 @@ function drawPage(codes: boolean, rand: ReturnType<typeof rng>) {
 
   fill(0, 0, PAGE_W, PAGE_H, PAPER);
   // Whitelines: white rules every 7 mm.
-  for (let y = 24; y < PAGE_H - 18; y += 7) fill(0, y, PAGE_W, y + 0.6, LINE);
+  // (they stop well clear of the corner codes, as on the real paper)
+  for (let y = 24; y < PAGE_H - 24; y += 7) fill(0, y, PAGE_W, y + 0.6, LINE);
   // Logo at the bottom: light bars.
   for (let k = 0; k < 9; k++) fill(84 + k * 4.6, PAGE_H - 11, 87 + k * 4.6, PAGE_H - 8, LINE);
+  // The codes, as on real Whitelines paper (measured on a MacBook camera frame):
+  // a rounded outline a few grey levels LIGHTER than the paper, a light symbol inside.
   if (codes) {
-    // Finder-pattern-like code: dark 7x7 module border, light ring, dark 3x3 core.
-    const m = CODE / 7;
+    const c: RGB = [PAPER[0] + contrast, PAPER[1] + contrast, PAPER[2] + contrast];
+    const inRounded = (x: number, y: number, cx: number, cy: number, half: number, r: number) => {
+      const dx = Math.max(Math.abs(x - cx) - (half - r), 0);
+      const dy = Math.max(Math.abs(y - cy) - (half - r), 0);
+      return Math.hypot(dx, dy) <= r;
+    };
     for (const o of CODE_OUTER_MM) {
-      const x0 = o.x < PAGE_W / 2 ? o.x : o.x - CODE;
-      const y0 = o.y < PAGE_H / 2 ? o.y : o.y - CODE;
-      fill(x0, y0, x0 + CODE, y0 + CODE, CODE_DARK);
-      fill(x0 + m, y0 + m, x0 + 6 * m, y0 + 6 * m, [236, 236, 236]);
-      fill(x0 + 2 * m, y0 + 2 * m, x0 + 5 * m, y0 + 5 * m, CODE_DARK);
+      const x0 = o.x < PAGE_W / 2 ? o.x : o.x - LIGHT_CODE;
+      const y0 = o.y < PAGE_H / 2 ? o.y : o.y - LIGHT_CODE;
+      const cx = x0 + LIGHT_CODE / 2;
+      const cy = y0 + LIGHT_CODE / 2;
+      const half = LIGHT_CODE / 2;
+      for (let ty = Math.floor(y0 * PX_PER_MM); ty < Math.ceil((y0 + LIGHT_CODE) * PX_PER_MM); ty++)
+        for (
+          let tx = Math.floor(x0 * PX_PER_MM);
+          tx < Math.ceil((x0 + LIGHT_CODE) * PX_PER_MM);
+          tx++
+        ) {
+          const x = (tx + 0.5) / PX_PER_MM;
+          const y = (ty + 0.5) / PX_PER_MM;
+          const ring =
+            inRounded(x, y, cx, cy, half, 1.2) && !inRounded(x, y, cx, cy, half - LIGHT_RING, 0.6);
+          // The symbol inside: a short diagonal bar.
+          const u = (x - cx + (y - cy)) / Math.SQRT2;
+          const v = (x - cx - (y - cy)) / Math.SQRT2;
+          const symbol = Math.abs(u) < 2.2 && Math.abs(v) < 0.5;
+          if (ring || symbol) fill(x - 0.1, y - 0.1, x + 0.1, y + 0.1, c);
+        }
     }
   }
   // Handwriting: wavy words in three pen colours, round loops, a drawn box, a diagram.
@@ -208,7 +234,7 @@ export function renderScene(o: SceneOptions): { image: ImageLike; truth: Corners
   const W = o.width ?? 1280;
   const H = o.height ?? 720;
   const rand = rng(o.seed ?? 1);
-  const page = drawPage(o.codes ?? true, rand);
+  const page = drawPage(o.codes ?? true, rand, o.codeContrast);
   const mm: Corners = [
     { x: 0, y: 0 },
     { x: PAGE_W, y: 0 },
