@@ -1,2 +1,0 @@
-ALTER TABLE public.user_settings ADD COLUMN IF NOT EXISTS whitelines boolean NOT NULL DEFAULT true;
-ALTER TABLE public.user_settings ADD COLUMN IF NOT EXISTS remove_background boolean NOT NULL DEFAULT true;

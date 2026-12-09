@@ -7,9 +7,16 @@
 // seconds (default 0.35) for up to `seconds` (default 8) to
 // <out-dir>/frame-NNN.jpg and prints each path on its own line. The caller
 // stops it early (SIGTERM) once it has a good frame.
+//
+// Preview: unless $DESK_PREVIEW=0, a small always-on-top window shows the camera
+// (mirrored, like a selfie) so the student can see whether the notebook is in
+// frame. The caller steers it by writing lines to our stdin:
+//   <level>\t<x,y;x,y;x,y;x,y or empty>\t<text>
+// level = none | adjust | hold | done; the quad is the page outline (0-1, raw frame).
 // Errors: one line "error: ..." on stderr, exit 2 (no permission) or 1.
 //
 // Started by Claude Desktop, so macOS asks for camera access on behalf of Claude.
+import AppKit
 import AVFoundation
 import CoreImage
 import Foundation
@@ -101,10 +108,113 @@ output.setSampleBufferDelegate(grabber, queue: DispatchQueue(label: "deskcam"))
 guard session.canAddOutput(output) else { fail("can't read frames from \(device.localizedName)") }
 session.addOutput(output)
 
+// ---- Live preview window ----------------------------------------------------
+
+final class PreviewWindow {
+  let panel: NSPanel
+  let label = NSTextField(labelWithString: "Looking for your notebook…")
+  let bar = NSView()
+  let outline = CAShapeLayer()
+  let size = NSSize(width: 480, height: 270)  // 16:9, so overlay maps exactly onto the video
+  let barHeight: CGFloat = 52
+
+  init(session: AVCaptureSession) {
+    panel = NSPanel(
+      contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height + barHeight),
+      styleMask: [.titled, .nonactivatingPanel, .utilityWindow], backing: .buffered, defer: false)
+    panel.title = "Desk Tutor camera"
+    panel.level = .floating
+    panel.isReleasedWhenClosed = false
+    panel.hidesOnDeactivate = false
+    let content = NSView(frame: panel.contentRect(forFrameRect: panel.frame))
+    panel.contentView = content
+
+    let video = NSView(frame: NSRect(x: 0, y: barHeight, width: size.width, height: size.height))
+    video.wantsLayer = true
+    let preview = AVCaptureVideoPreviewLayer(session: session)
+    preview.frame = video.bounds
+    preview.videoGravity = .resizeAspect
+    if let c = preview.connection, c.isVideoMirroringSupported {
+      c.automaticallyAdjustsVideoMirroring = false
+      c.isVideoMirrored = true
+    }
+    video.layer?.addSublayer(preview)
+    outline.frame = video.bounds
+    outline.fillColor = NSColor.systemGreen.withAlphaComponent(0.12).cgColor
+    outline.strokeColor = NSColor.systemGreen.cgColor
+    outline.lineWidth = 4
+    outline.lineJoin = .round
+    video.layer?.addSublayer(outline)
+    content.addSubview(video)
+
+    bar.frame = NSRect(x: 0, y: 0, width: size.width, height: barHeight)
+    bar.wantsLayer = true
+    label.font = .systemFont(ofSize: 24, weight: .bold)
+    label.textColor = .white
+    label.alignment = .center
+    label.frame = NSRect(x: 8, y: (barHeight - 30) / 2, width: size.width - 16, height: 30)
+    bar.addSubview(label)
+    content.addSubview(bar)
+
+    if let screen = NSScreen.main {  // top right, out of the way of the chat
+      let f = screen.visibleFrame
+      panel.setFrameOrigin(NSPoint(x: f.maxX - panel.frame.width - 24, y: f.maxY - panel.frame.height - 24))
+    }
+    show(level: "none", quad: [], text: "Looking for your notebook…")
+    panel.orderFrontRegardless()
+  }
+
+  func show(level: String, quad: [CGPoint], text: String) {
+    let color: NSColor
+    switch level {
+    case "done": color = .systemGreen
+    case "hold": color = .systemTeal
+    case "adjust": color = .systemOrange
+    default: color = .systemGray
+    }
+    bar.layer?.backgroundColor = color.withAlphaComponent(0.95).cgColor
+    outline.strokeColor = color.cgColor
+    outline.fillColor = color.withAlphaComponent(0.12).cgColor
+    label.stringValue = text
+    let path = CGMutablePath()
+    for (i, p) in quad.enumerated() {
+      // Mirrored preview: x flips; layer y points up, image y points down.
+      let pt = CGPoint(x: (1 - p.x) * size.width, y: (1 - p.y) * size.height)
+      if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
+    }
+    if quad.count == 4 { path.closeSubpath() }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    outline.path = path
+    CATransaction.commit()
+  }
+}
+
+var previewWindow: PreviewWindow?
+
+func handle(line: String) {
+  let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+  guard parts.count == 3 else { return }
+  let quad: [CGPoint] = parts[1].split(separator: ";").compactMap { pair in
+    let xy = pair.split(separator: ",").compactMap { Double($0) }
+    return xy.count == 2 ? CGPoint(x: xy[0], y: xy[1]) : nil
+  }
+  previewWindow?.show(level: parts[0], quad: quad, text: parts[2])
+}
+
 signal(SIGTERM) { _ in exit(0) }
+let showPreview = ProcessInfo.processInfo.environment["DESK_PREVIEW"] != "0"
+if showPreview {
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  previewWindow = PreviewWindow(session: session)
+  Thread.detachNewThread {
+    while let line = readLine() { DispatchQueue.main.async { handle(line: line) } }
+  }
+}
 session.startRunning()
 // Safety net: never run longer than asked, even if no frames arrive.
 DispatchQueue.main.asyncAfter(deadline: .now() + warmUp + seconds + 3) {
   fail("no frames from \(device.localizedName)")
 }
-dispatchMain()
+if showPreview { NSApplication.shared.run() } else { dispatchMain() }

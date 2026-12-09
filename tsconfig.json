@@ -1,17 +1,10 @@
 {
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "vite.config.ts",
-    "vitest.config.ts",
-    "eslint.config.js"
-  ],
+  "include": ["src/**/*.ts", "vitest.config.ts"],
   "compilerOptions": {
     "target": "ES2022",
-    "jsx": "react-jsx",
     "module": "ESNext",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "vitest/globals"],
+    "lib": ["ES2022", "DOM"],
+    "types": ["node", "vitest/globals"],
 
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,

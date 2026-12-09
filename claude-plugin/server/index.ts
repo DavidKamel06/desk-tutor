@@ -20,6 +20,7 @@ import { z } from "zod";
 import { downscale, findPage, findPaperEdges, warpPage } from "@/lib/desk-scan";
 import type { Corners } from "@/lib/desk-settings";
 import type { ImageLike } from "@/lib/page-detect";
+import { type Guidance, guidePage } from "@/lib/page-guidance";
 import { createCaptureGate } from "@/lib/whitelines";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -84,6 +85,8 @@ type Scan = {
  */
 async function scan(waitSeconds: number, fullFrame: boolean): Promise<Scan> {
   const { cv } = await loadCV();
+  // Live coaching: set by the camera branch below, which shows it in the preview window.
+  let onHint: (g: Guidance, corners: Corners | null) => void = () => {};
   const gate = createCaptureGate({ maxWaits: 3 });
   let last: ImageLike | null = null;
   let frames = 0;
@@ -107,13 +110,20 @@ async function scan(waitSeconds: number, fullFrame: boolean): Promise<Scan> {
     const corners = findPage(cv, img);
     if (!corners) {
       gate.miss();
+      // No codes: still show where the sheet is, so the student can place it.
+      const edges = findPaperEdges(cv, img);
+      onHint(guidePage({ corners: edges, viaCodes: false }), edges);
       return null;
     }
     hits++;
     lastFound = { img, corners };
-    return gate.push(corners).decision === "capture"
-      ? { image: warpPage(img, corners), via: "codes", frames, hits }
-      : null;
+    const { decision, move } = gate.push(corners);
+    if (decision === "capture") {
+      onHint({ level: "done", text: "Got it ✓" }, corners);
+      return { image: warpPage(img, corners), via: "codes", frames, hits };
+    }
+    onHint(guidePage({ corners, move }), corners);
+    return null;
   };
 
   const testDir = process.env["DESK_SCAN_TEST_FRAMES"];
@@ -132,16 +142,24 @@ async function scan(waitSeconds: number, fullFrame: boolean): Promise<Scan> {
   try {
     return await new Promise<Scan>((resolve, reject) => {
       const child = spawn(BIN, [dir, String(waitSeconds), String(FRAME_INTERVAL)], {
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["pipe", "pipe", "pipe"],
       });
       let pending: string | null = null; // newest frame not yet checked
       let busy = false;
       let done = false;
       let err = "";
+      onHint = (g, corners) => {
+        const quad = corners ? corners.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(";") : "";
+        // The window may be off ($DESK_PREVIEW=0) or already gone: ignore write errors.
+        if (child.stdin.writable) child.stdin.write(`${g.level}\t${quad}\t${g.text}\n`);
+      };
+      child.stdin.on("error", () => {});
       const finish = (r: Scan | Error) => {
         if (done) return;
         done = true;
-        child.kill("SIGTERM");
+        // Let "Got it" show for a moment before the preview window goes away.
+        if (r instanceof Error) child.kill("SIGTERM");
+        else setTimeout(() => child.kill("SIGTERM"), 700);
         if (r instanceof Error) reject(r);
         else resolve(r);
       };

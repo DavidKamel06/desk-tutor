@@ -15,6 +15,14 @@ it: hints, advice or the full answer, whichever you ask for.
 
 Use it in a normal chat. Local tools may not be available in Cowork mode.
 
+## Live preview and coaching
+
+While it looks, a small always-on-top window (top right) shows the camera
+mirrored like a selfie, with the detected page outlined and a coloured bar with
+an instruction: "Higher, to the left", "Closer", "Further back", "Keep still",
+then "Got it ✓". Directions are from your point of view in the mirror. Turn the
+window off with `DESK_PREVIEW=0`. The logic is `src/lib/page-guidance.ts`.
+
 ## How it works
 
 - `camera/deskcam.swift`: grabs JPEG frames from the built-in camera (or the
